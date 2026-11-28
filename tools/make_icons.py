@@ -66,14 +66,16 @@ for draw in TOOLBAR:
             img.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, f"{name}{suffix}_{size}.png"))
 
 
-# -- icons of the sketch window's own toolbar (always on a dark background) ------
-FG = (214, 219, 228, 255)  # helper geometry
-BLUE = (86, 164, 255, 255)  # the sketch geometry a tool makes
-ORANGE = (255, 152, 56, 255)  # what the tool changes
-W = 7
+# -- icons of the sketch window's own toolbar: neutral lines with an orange accent, ------
+# -- drawn once for a light toolbar and once (``_dark``) for a dark one ------------------
+FG = (0, 0, 0, 0)  # the geometry; set per theme below
+HELP = (0, 0, 0, 0)  # what the tool works against
+ORANGE = (240, 124, 20, 255)  # points picked, and what the tool changes
+W = 8
 
 
-def dot(d, p, fill=FG, r=6):
+def dot(d, p, fill=None, r=8):
+    fill = fill or ORANGE
     d.ellipse([(p[0] - r, p[1] - r), (p[0] + r, p[1] + r)], fill=fill)
 
 
@@ -92,93 +94,91 @@ def s_select(d):
 
 
 def s_line(d):
-    d.line([(18, 76), (78, 20)], fill=BLUE, width=W)
+    d.line([(18, 76), (78, 20)], fill=FG, width=W)
     dot(d, (18, 76))
     dot(d, (78, 20))
 
 
 def s_arc(d):
-    d.arc([(14, 26), (82, 94)], 195, 345, fill=BLUE, width=W)
+    d.arc([(14, 26), (82, 94)], 195, 345, fill=FG, width=W)
     dot(d, (16, 52))
     dot(d, (80, 52))
     dot(d, (48, 26))
 
 
 def s_tangent(d):
-    d.line([(10, 76), (44, 76)], fill=FG, width=W)
-    d.arc([(8, 4), (80, 76)], 0, 90, fill=BLUE, width=W)
+    d.line([(10, 76), (44, 76)], fill=HELP, width=W)
+    d.arc([(8, 4), (80, 76)], 0, 90, fill=FG, width=W)
     dot(d, (44, 76))
     dot(d, (80, 40))
 
 
 def s_circle(d):
-    d.ellipse([(14, 14), (82, 82)], outline=BLUE, width=W)
+    d.ellipse([(14, 14), (82, 82)], outline=FG, width=W)
     dot(d, (48, 48))
 
 
 def s_rect(d):
-    d.rectangle([(14, 24), (82, 72)], outline=BLUE, width=W)
+    d.rectangle([(14, 24), (82, 72)], outline=FG, width=W)
     dot(d, (14, 24))
     dot(d, (82, 72))
 
 
 def s_shape(d):
-    d.rounded_rectangle([(10, 40), (70, 80)], radius=20, outline=BLUE, width=W)
+    d.rounded_rectangle([(10, 40), (70, 80)], radius=20, outline=FG, width=W)
     d.line([(74, 10), (74, 38)], fill=ORANGE, width=6)
     d.line([(60, 24), (88, 24)], fill=ORANGE, width=6)
 
 
 def s_trim(d):
-    d.line([(12, 64), (84, 64)], fill=BLUE, width=W)
-    d.line([(60, 86), (60, 44)], fill=BLUE, width=W)
-    dashed(d, (60, 40), (60, 10), FG, 5, 7, 6)
+    d.line([(12, 64), (84, 64)], fill=FG, width=W)
+    d.line([(60, 86), (60, 44)], fill=FG, width=W)
+    dashed(d, (60, 40), (60, 10), HELP, 6, 7, 6)
     d.line([(46, 12), (74, 36)], fill=ORANGE, width=5)
     d.line([(74, 12), (46, 36)], fill=ORANGE, width=5)
 
 
 def s_extend(d):
-    d.line([(80, 10), (80, 86)], fill=FG, width=W)
-    d.line([(10, 48), (40, 48)], fill=BLUE, width=W)
+    d.line([(80, 10), (80, 86)], fill=HELP, width=W)
+    d.line([(10, 48), (40, 48)], fill=FG, width=W)
     dashed(d, (44, 48), (64, 48), ORANGE, 6, 8, 6)
     d.polygon([(76, 48), (58, 36), (58, 60)], fill=ORANGE)
 
 
 def s_fillet(d):
-    d.line([(12, 18), (50, 18)], fill=BLUE, width=W)
-    d.line([(80, 48), (80, 86)], fill=BLUE, width=W)
+    d.line([(12, 18), (50, 18)], fill=FG, width=W)
+    d.line([(80, 48), (80, 86)], fill=FG, width=W)
     d.arc([(20, 18), (80, 78)], 270, 360, fill=ORANGE, width=W)
 
 
 def s_chamfer(d):
-    d.line([(12, 18), (48, 18)], fill=BLUE, width=W)
-    d.line([(80, 50), (80, 86)], fill=BLUE, width=W)
+    d.line([(12, 18), (48, 18)], fill=FG, width=W)
+    d.line([(80, 50), (80, 86)], fill=FG, width=W)
     d.line([(48, 18), (80, 50)], fill=ORANGE, width=W)
 
 
 def s_offset(d):
-    d.line([(12, 82), (12, 14), (82, 14)], fill=BLUE, width=W, joint="curve")
+    d.line([(12, 82), (12, 14), (82, 14)], fill=FG, width=W, joint="curve")
     d.line([(36, 82), (36, 38), (82, 38)], fill=ORANGE, width=W, joint="curve")
 
 
 def s_mirror(d):
-    dashed(d, (48, 8), (48, 88), FG, 5, 9, 7)
-    d.polygon([(38, 24), (38, 72), (10, 72)], outline=BLUE, width=6)
-    d.polygon([(58, 24), (58, 72), (86, 72)], outline=ORANGE, width=6)
+    dashed(d, (48, 8), (48, 88), HELP, 6, 9, 7)
+    d.polygon([(38, 24), (38, 72), (10, 72)], outline=FG, width=7)
+    d.polygon([(58, 24), (58, 72), (86, 72)], outline=ORANGE, width=7)
 
 
 def s_dimension(d):
-    d.line([(14, 76), (82, 76)], fill=BLUE, width=W)
-    d.line([(14, 62), (14, 22)], fill=FG, width=4)
-    d.line([(82, 62), (82, 22)], fill=FG, width=4)
+    d.line([(14, 76), (82, 76)], fill=FG, width=W)
+    d.line([(14, 62), (14, 22)], fill=HELP, width=5)
+    d.line([(82, 62), (82, 22)], fill=HELP, width=5)
     d.line([(24, 34), (72, 34)], fill=ORANGE, width=5)
     d.polygon([(16, 34), (30, 26), (30, 42)], fill=ORANGE)
     d.polygon([(80, 34), (66, 26), (66, 42)], fill=ORANGE)
 
 
 def s_construction(d):
-    dashed(d, (14, 80), (82, 16), ORANGE, 6, 13, 9)
-    dot(d, (14, 80))
-    dot(d, (82, 16))
+    dashed(d, (12, 82), (84, 14), ORANGE, 8, 15, 10)
 
 
 def s_dxf(d):
@@ -201,12 +201,14 @@ def s_redo(d):
 def s_fit(d):
     for (x, y), (sx, sy) in zip([(12, 12), (84, 12), (84, 84), (12, 84)], [(1, 1), (-1, 1), (-1, -1), (1, -1)]):
         d.line([(x + 20 * sx, y), (x, y), (x, y + 20 * sy)], fill=FG, width=6, joint="curve")
-    d.rectangle([(32, 34), (64, 62)], outline=BLUE, width=6)
+    d.rectangle([(32, 34), (64, 62)], outline=FG, width=6)
 
 
 os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)
-for name, draw in list(globals().items()):
-    if name.startswith("s_"):
-        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-        draw(ImageDraw.Draw(img))
-        img.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, "sketch", name[2:] + ".png"))
+for suffix, fg in (("", (62, 66, 74)), ("_dark", (226, 228, 232))):
+    FG, HELP = fg + (255,), fg + (120,)
+    for name, draw in list(globals().items()):
+        if name.startswith("s_"):
+            img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            draw(ImageDraw.Draw(img))
+            img.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, "sketch", name[2:] + suffix + ".png"))
