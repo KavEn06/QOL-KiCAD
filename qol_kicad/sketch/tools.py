@@ -149,6 +149,7 @@ class Controller:
 
     def delete_selection(self) -> None:
         if self.selection:
+            self._first, self.preview = None, []
             self.sketch.checkpoint()
             self.sketch.delete(self.selection)
             self.selection.clear()
@@ -322,30 +323,31 @@ class Controller:
         self.sketch.checkpoint()
         self._edit(self.sketch.extend_at(raw, self.tol), "There is no edge to extend to in that direction.")
 
-    def _corner_pick(self, raw: Point) -> Optional[Tuple[int, int, Point, Point]]:
+    def _corner_pick(self, raw: Point) -> Optional[Tuple[int, int, Point, Point, Optional[Point]]]:
         """The two edges a click at ``raw`` would fillet or chamfer, with where each was clicked."""
         sk = self.sketch
         if self._first is None:
             pair = sk.corner_pair(raw, self.tol)
             if pair is not None:
-                return pair[0], pair[1], sk.shapes[pair[0]].mid, sk.shapes[pair[1]].mid
+                return pair[0], pair[1], pair[2], pair[2], pair[2]
             return None
-        near = [
-            (dist(nearest_on(s, raw), raw), k)
-            for k, s in enumerate(sk.shapes)
-            if k != self._first[0] and isinstance(s, Line)
-        ]
+        near = [(dist(nearest_on(s, raw), raw), k) for k, s in enumerate(sk.shapes)]
         near = [n for n in near if n[0] <= self.tol]
         if not near:
             return None
-        return self._first[0], min(near)[1], self._first[1], raw
+        # the edge under the pointer; where it shares a corner with the first edge, the other one
+        closest = min(near)[0]
+        lines = [n for n in near if n[0] <= closest + TOL and n[1] != self._first[0] and isinstance(sk.shapes[n[1]], Line)]
+        if not lines:
+            return None
+        return self._first[0], min(lines)[1], self._first[1], raw, None
 
     def _corner_result(self, raw: Point) -> Optional[Tuple[int, int, List[Shape]]]:
         pick = self._corner_pick(raw)
         if pick is None:
             return None
-        i, j, pi, pj = pick
-        out = self.sketch.corner_shapes(self.tool, i, j, pi, pj, self.values[self.tool] * MM)
+        i, j, pi, pj, corner = pick
+        out = self.sketch.corner_shapes(self.tool, i, j, pi, pj, self.values[self.tool] * MM, corner)
         return (i, j, out) if out is not None else None
 
     def _press_fillet(self, raw: Point, shift: bool) -> None:

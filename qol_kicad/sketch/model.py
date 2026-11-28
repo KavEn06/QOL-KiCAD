@@ -341,8 +341,13 @@ class Sketch:
             return None
         return idx[0], idx[1]
 
-    def _meeting(self, i: int, j: int, pi: Point, pj: Point) -> Optional[Tuple[Shape, Shape, Point]]:
-        """Lines ``i`` and ``j`` cut or lengthened to where they cross, keeping the sides clicked at ``pi``/``pj``."""
+    def _meeting(
+        self, i: int, j: int, pi: Point, pj: Point, corner: Optional[Point] = None
+    ) -> Optional[Tuple[Shape, Shape, Point]]:
+        """Lines ``i`` and ``j`` cut or lengthened to where they cross, keeping the sides clicked at ``pi``/``pj``.
+
+        With ``corner`` (where the two already join) that point is used as the crossing.
+        """
         if i == j or not all(0 <= k < len(self.shapes) and isinstance(self.shapes[k], Line) for k in (i, j)):
             return None
         (a, b), (c, d) = (self.shapes[i].a, self.shapes[i].b), (self.shapes[j].a, self.shapes[j].b)
@@ -350,12 +355,12 @@ class Sketch:
         if abs(den) <= 1e-9 * dist(a, b) * dist(c, d):
             return None  # parallel
         t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den
-        x = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+        x = corner if corner is not None else (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
         out = []
         for k, click in ((i, pi), (j, pj)):
             s = self.shapes[k]
             d0, d1 = dist(s.a, x), dist(s.b, x)
-            if d0 > TOL and d1 > TOL and abs(d0 + d1 - s.length) <= TOL:
+            if corner is None and d0 > TOL and d1 > TOL and abs(d0 + d1 - s.length) <= TOL:
                 # the lines cross inside this one: keep the side that was clicked
                 side = (click[0] - x[0]) * (s.a[0] - x[0]) + (click[1] - x[1]) * (s.a[1] - x[1])
                 end = 1 if side > 0 else 0
@@ -364,17 +369,21 @@ class Sketch:
             out.append(with_end(s, end, x))
         return out[0], out[1], x
 
-    def fillet_shapes(self, i: int, j: int, pi: Point, pj: Point, radius: float) -> Optional[List[Shape]]:
+    def fillet_shapes(
+        self, i: int, j: int, pi: Point, pj: Point, radius: float, corner: Optional[Point] = None
+    ) -> Optional[List[Shape]]:
         """What lines ``i`` and ``j`` become when the corner between them is rounded, or None."""
-        met = self._meeting(i, j, pi, pj)
+        met = self._meeting(i, j, pi, pj, corner)
         if met is None or radius <= 0:
             return None
         out, done, _ = fillet_all([met[0], met[1]], radius, TOL)
         return out if done else None
 
-    def chamfer_shapes(self, i: int, j: int, pi: Point, pj: Point, size: float) -> Optional[List[Shape]]:
+    def chamfer_shapes(
+        self, i: int, j: int, pi: Point, pj: Point, size: float, corner: Optional[Point] = None
+    ) -> Optional[List[Shape]]:
         """What lines ``i`` and ``j`` become when the corner between them is cut ``size`` back, or None."""
-        met = self._meeting(i, j, pi, pj)
+        met = self._meeting(i, j, pi, pj, corner)
         if met is None or size <= 0:
             return None
         at = met[2]
@@ -390,17 +399,23 @@ class Sketch:
             tips.append(tip)
         return new + [Line(tips[0], tips[1])]
 
-    def corner_shapes(self, kind: str, i: int, j: int, pi: Point, pj: Point, value: float) -> Optional[List[Shape]]:
+    def corner_shapes(
+        self, kind: str, i: int, j: int, pi: Point, pj: Point, value: float, corner: Optional[Point] = None
+    ) -> Optional[List[Shape]]:
         make = self.fillet_shapes if kind == "fillet" else self.chamfer_shapes
-        return make(i, j, pi, pj, value)
+        return make(i, j, pi, pj, value, corner)
 
     def replace_pair(self, i: int, j: int, shapes: Sequence[Shape]) -> None:
         self.delete((i, j))
         self.shapes.extend(shapes)
 
-    def corner_pair(self, p: Point, tol: float) -> Optional[Tuple[int, int]]:
-        """The two straight lines that meet at the corner near ``p``."""
-        return self._corner(p, tol)
+    def corner_pair(self, p: Point, tol: float) -> Optional[Tuple[int, int, Point]]:
+        """The two straight lines that meet at the corner near ``p``, and the corner point."""
+        pair = self._corner(p, tol)
+        if pair is None:
+            return None
+        hit = self.pick_end(p, tol)
+        return pair[0], pair[1], end_of(self.shapes[hit[0]], hit[1])
 
     def fillet_at(self, p: Point, radius: float, tol: float) -> bool:
         """Round the corner nearest ``p`` where two straight lines meet."""
@@ -411,11 +426,11 @@ class Sketch:
         return self._corner_at("chamfer", p, size, tol)
 
     def _corner_at(self, kind: str, p: Point, value: float, tol: float) -> bool:
-        pair = self._corner(p, tol)
+        pair = self.corner_pair(p, tol)
         if pair is None:
             return False
-        i, j = pair
-        out = self.corner_shapes(kind, i, j, self.shapes[i].mid, self.shapes[j].mid, value)
+        i, j, at = pair
+        out = self.corner_shapes(kind, i, j, at, at, value, at)
         if out is None:
             return False
         self.replace_pair(i, j, out)

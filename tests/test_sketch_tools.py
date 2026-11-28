@@ -262,3 +262,35 @@ def test_shortcut_presets():
     for keys in SHORTCUT_PRESETS.values():
         assert set(keys) <= names
         assert len(set(keys.values())) == len(keys)  # no key used twice
+
+
+def test_fillet_second_click_on_the_first_edge_or_an_arc_edits_nothing():
+    shapes = rect() + [Line((0, 2 * MM), (30 * MM, 2 * MM)), Arc.from_3pt((5 * MM, 10 * MM), (15 * MM, 10 * MM), (10 * MM, 5 * MM))]
+    c = make(shapes)
+    c.tol = 3 * MM
+    c.set_tool("fillet")
+    click(c, 20, 0)
+    click(c, 20, 0.5)  # still nearest the first edge, another line is within reach
+    assert len(c.sketch.shapes) == 6 and not c.selection
+    click(c, 20, 0)
+    click(c, 10, 5.5)  # an arc
+    assert len(c.sketch.shapes) == 6
+
+
+def test_deleting_the_first_fillet_edge_drops_the_pick():
+    c = make(rect())
+    c.set_tool("fillet")
+    click(c, 20, 0)
+    c.delete_selection()
+    click(c, 40, 15)
+    assert len(c.sketch.shapes) == 3 and c.selection == {0}  # a new first pick, nothing filleted
+
+
+def test_corner_click_on_a_shallow_corner_cuts_at_that_corner():
+    # joined within the 1 um tolerance but nearly in line: the lines cross far away
+    c = make([Line((0, 0), (20 * MM, 0)), Line((20 * MM, 800), (40 * MM, 1 * MM))])
+    c.set_tool("chamfer")
+    c.enter("2")
+    click(c, 20, 0)
+    xs = sorted(round(p[0] / MM) for s in c.sketch.shapes for p in (s.a, s.b))
+    assert xs == [0, 18, 18, 22, 22, 40]
