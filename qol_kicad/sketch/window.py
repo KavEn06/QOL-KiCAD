@@ -388,7 +388,7 @@ class SketchFrame(wx.Frame):
             self.c.select_all()
         elif key in (wx.WXK_DELETE, wx.WXK_BACK) and not typing:
             self.c.delete_selection()
-        elif not typing and not command and (chr(key) if 32 < key < 127 else "") in "0123456789.-":
+        elif not typing and not command and 32 < key < 127 and chr(key) in "0123456789.-":
             # typing a number anywhere goes to the value box
             self.value.SetFocus()
             self.value.AppendText(chr(key))
