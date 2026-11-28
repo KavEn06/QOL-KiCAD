@@ -338,6 +338,12 @@ def test_store_keeps_construction_lines_per_group_and_follows_a_moved_group(tmp_
     assert store.split(real + guides) == (real, guides)
     assert store.save(path, "g1", real + guides)
     assert store.load(path, "g1", real) == guides
+    import os
+
+    assert os.stat(path).st_mode & 0o044  # readable by others who share the board, as any saved file
+    os.chmod(path, 0o640)
+    assert store.save(path, "g2", real + guides) and os.stat(path).st_mode & 0o777 == 0o640
+    assert os.listdir(tmp_path) == ["board.qol-sketch.json"]  # no temp file left behind
     assert store.load(path, "other", real) == []
     moved = [s.moved(10 * MM, -5 * MM) for s in real]
     assert store.load(path, "g1", moved) == [s.moved(10 * MM, -5 * MM) for s in guides]

@@ -47,6 +47,16 @@ def _read(path: str) -> Dict[str, dict]:
         return {}
 
 
+def _mode(path: str) -> int:
+    """Permissions for the side file: what it had, or those of any newly made file."""
+    try:
+        return os.stat(path).st_mode & 0o777
+    except OSError:
+        mask = os.umask(0)
+        os.umask(mask)
+        return 0o666 & ~mask
+
+
 def load(path: Optional[str], group_id: str, real: Sequence[Shape]) -> List[Shape]:
     """Construction lines saved for a group, moved along if the group was moved on the board."""
     entry = _read(path).get(group_id) if path else None
@@ -67,6 +77,8 @@ def save(path: Optional[str], group_id: str, shapes: Sequence[Shape]) -> bool:
     real, construction = split(shapes)
     if not path:
         return not construction
+    if os.path.exists(path) and not os.access(path, os.R_OK):
+        return False  # saving over a file that cannot be read would drop the other groups' lines
     data = _read(path)
     if not construction:
         if group_id not in data:
@@ -80,6 +92,7 @@ def save(path: Optional[str], group_id: str, shapes: Sequence[Shape]) -> bool:
         try:
             with os.fdopen(fd, "w") as f:
                 json.dump(data, f, indent=1)
+            os.chmod(tmp, _mode(path))  # mkstemp makes it owner-only
             os.replace(tmp, path)
         except BaseException:
             os.unlink(tmp)
