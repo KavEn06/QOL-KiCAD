@@ -47,6 +47,22 @@ def _ask(kicad, name: str, title: str, fields) -> Params:
     return values
 
 
+def _setting(kicad, name: str, value=None):
+    """Read one saved setting, or save it when ``value`` is given."""
+    path = _settings_file(kicad)
+    try:
+        with open(path) as f:
+            store = json.load(f)
+    except (OSError, ValueError):
+        store = {}
+    if value is None:
+        return store.get(name)
+    store[name] = value
+    with open(path, "w") as f:
+        json.dump(store, f, indent=2)
+    return value
+
+
 def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -277,6 +293,8 @@ def sketch(kicad, board, params: Params = None) -> str:
         on_finish=finish,
         ask=lambda key, title, fields: _ask(kicad, key, title, fields),
         read_dxf=lambda: _load_dxf(kicad),
+        shortcuts=_setting(kicad, "sketch_shortcuts") or "QOL",
+        save_shortcuts=lambda preset: _setting(kicad, "sketch_shortcuts", preset),
     )
     frame.Show()
     frame.Raise()

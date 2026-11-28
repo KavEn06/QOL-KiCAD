@@ -189,3 +189,108 @@ def test_escape_during_a_box_selection_keeps_the_last_edit():
     c.move((30 * MM, 30 * MM))
     c.escape()
     assert len(sk.shapes) == 1
+
+
+def test_fillet_by_clicking_the_two_edges():
+    c = make(rect())
+    c.set_tool("fillet")
+    c.enter("5")
+    click(c, 20, 0)  # top edge
+    assert c.selection == {0} and len(c.sketch.shapes) == 4
+    c.move((40 * MM, 15 * MM))
+    assert any(isinstance(s, Arc) for s in c.preview)  # shown before the second click
+    click(c, 40, 15)  # right edge
+    arcs = [s for s in c.sketch.shapes if isinstance(s, Arc)]
+    assert len(arcs) == 1 and abs(arcs[0].r - 5 * MM) < 1
+    assert abs(arcs[0].c[0] - 35 * MM) < 1 and abs(arcs[0].c[1] - 5 * MM) < 1
+    assert not c.selection
+    c.undo()
+    assert len(c.sketch.shapes) == 4
+
+
+def test_fillet_still_works_by_clicking_the_corner():
+    c = make(rect())
+    c.set_tool("fillet")
+    click(c, 0, 0)
+    assert sum(isinstance(s, Arc) for s in c.sketch.shapes) == 1
+
+
+def test_chamfer_two_edges_that_do_not_touch_yet():
+    c = make([Line((0, 0), (30 * MM, 0)), Line((40 * MM, 10 * MM), (40 * MM, 30 * MM))])
+    c.set_tool("chamfer")
+    c.enter("4")
+    click(c, 10, 0)
+    click(c, 40, 20)
+    ends = {(round(s.a[0] / MM), round(s.a[1] / MM), round(s.b[0] / MM), round(s.b[1] / MM)) for s in c.sketch.shapes}
+    assert (0, 0, 36, 0) in ends and (36, 0, 40, 4) in ends
+    assert len(c.sketch.shapes) == 3
+
+
+def test_fillet_keeps_the_clicked_side_of_crossing_lines():
+    c = make([Line((0, 0), (40 * MM, 0)), Line((20 * MM, -20 * MM), (20 * MM, 20 * MM))])
+    c.set_tool("fillet")
+    c.enter("5")
+    click(c, 5, 0)  # left part
+    click(c, 20, 15)  # lower part
+    arc = next(s for s in c.sketch.shapes if isinstance(s, Arc))
+    assert abs(arc.c[0] - 15 * MM) < 1 and abs(arc.c[1] - 5 * MM) < 1
+    assert len(c.sketch.shapes) == 3
+
+
+def test_fillet_parallel_edges_is_refused_and_escape_drops_the_first_edge():
+    c = make(rect())
+    c.set_tool("fillet")
+    click(c, 20, 0)
+    click(c, 20, 30)
+    assert len(c.sketch.shapes) == 4 and "parallel" in c.message
+    click(c, 20, 0)
+    c.escape()
+    assert c.tool == "fillet" and not c.selection
+
+
+def test_shortcut_presets():
+    from qol_kicad.sketch.tools import SHORTCUT_PRESETS, TOOLS, tool_for_key
+
+    assert tool_for_key("Fusion", "l") == "line"
+    assert tool_for_key("Fusion", "T") == "trim"
+    assert tool_for_key("Onshape", "M") == "trim"
+    assert tool_for_key("Onshape", "F") is None
+    assert tool_for_key("Onshape", "F", shift=True) == "fillet"
+    assert tool_for_key("QOL", "A", shift=True) == "tangent"
+    assert tool_for_key("QOL", "Z") is None
+    names = {t for t, _, _ in TOOLS}
+    for keys in SHORTCUT_PRESETS.values():
+        assert set(keys) <= names
+        assert len(set(keys.values())) == len(keys)  # no key used twice
+
+
+def test_fillet_second_click_on_the_first_edge_or_an_arc_edits_nothing():
+    shapes = rect() + [Line((0, 2 * MM), (30 * MM, 2 * MM)), Arc.from_3pt((5 * MM, 10 * MM), (15 * MM, 10 * MM), (10 * MM, 5 * MM))]
+    c = make(shapes)
+    c.tol = 3 * MM
+    c.set_tool("fillet")
+    click(c, 20, 0)
+    click(c, 20, 0.5)  # still nearest the first edge, another line is within reach
+    assert len(c.sketch.shapes) == 6 and not c.selection
+    click(c, 20, 0)
+    click(c, 10, 5.5)  # an arc
+    assert len(c.sketch.shapes) == 6
+
+
+def test_deleting_the_first_fillet_edge_drops_the_pick():
+    c = make(rect())
+    c.set_tool("fillet")
+    click(c, 20, 0)
+    c.delete_selection()
+    click(c, 40, 15)
+    assert len(c.sketch.shapes) == 3 and c.selection == {0}  # a new first pick, nothing filleted
+
+
+def test_corner_click_on_a_shallow_corner_cuts_at_that_corner():
+    # joined within the 1 um tolerance but nearly in line: the lines cross far away
+    c = make([Line((0, 0), (20 * MM, 0)), Line((20 * MM, 800), (40 * MM, 1 * MM))])
+    c.set_tool("chamfer")
+    c.enter("2")
+    click(c, 20, 0)
+    xs = sorted(round(p[0] / MM) for s in c.sketch.shapes for p in (s.a, s.b))
+    assert xs == [0, 18, 18, 22, 22, 40]

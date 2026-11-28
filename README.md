@@ -33,11 +33,30 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Arc, Tangent arc | Start, end, then a point on the arc. A tangent arc starts at the end of an existing edge. |
 | Circle, Rectangle | Two clicks, or type the radius / `width,height`. |
 | Trim, Extend | Click the piece to remove, or the end to lengthen to the next edge. |
-| Fillet, Chamfer | Type the size in the Value box, then click a corner between two lines. |
+| Fillet, Chamfer | Type the size in the Value box, then click the two lines of the corner, one after the other. A preview shows before the second click. Lines that do not touch yet are lengthened to meet; on lines that cross, the side you click is kept. Clicking the corner point itself also works. |
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
 
 **Import DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon. Points snap to ends, midpoints, centres, crossings, edges and the grid; hold Shift to lock horizontal or vertical. Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
+
+Letter keys pick tools. The **Shortcuts** box chooses the layout and is remembered. The Fusion, SolidWorks and Onshape layouts use that program's own sketch key where it has one; tools it has no key for keep the QOL key.
+
+| Tool | QOL | Fusion | SolidWorks | Onshape |
+|---|---|---|---|---|
+| Line | L | L | L | L |
+| Arc | A | A | A | A |
+| Tangent arc | Shift+A | Shift+A | Shift+A | Shift+A |
+| Circle | C | C | C | C |
+| Rectangle | R | R | R | G |
+| Trim | T | T | T | M |
+| Extend | E | E | E | X |
+| Fillet | F | F | F | Shift+F |
+| Chamfer | Shift+F | Shift+F | Shift+F | Shift+C |
+| Offset | O | O | O | O |
+| Mirror | M | M | M | none |
+| Dimension | D | D | D | D |
+
+Esc goes back to Select. Fusion and SolidWorks have few sketch keys of their own, so those two layouts are currently the same as QOL.
 
 The sketch has no constraints: dimensions are applied when typed and not kept afterwards.
 

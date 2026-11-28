@@ -10,7 +10,7 @@ import wx
 from .. import generators
 from ..geom import Line, Point, Shape, bbox, dist, sample
 from .model import TOL, Sketch
-from .tools import MM, TOOLS, Controller
+from .tools import MM, SHORTCUT_PRESETS, TOOLS, Controller, tool_for_key
 
 GRIDS = ["Off", "0.1", "0.25", "0.5", "1", "2.54", "5", "10"]
 PICK_PX = 8
@@ -226,6 +226,8 @@ class SketchFrame(wx.Frame):
         on_finish: Callable[[List[Shape], int, str], str],
         ask: Callable[..., Optional[dict]],
         read_dxf: Callable[[], Optional[Tuple[List[Shape], str]]],
+        shortcuts: str = "QOL",
+        save_shortcuts: Optional[Callable[[str], None]] = None,
     ):
         title = "QOL-KiCAD: Sketch" + (f" (editing group '{name}')" if editing else "")
         super().__init__(None, title=title, size=(1180, 780))
@@ -254,6 +256,13 @@ class SketchFrame(wx.Frame):
         button("Redo", self.c.redo, "Shift+Cmd/Ctrl+Z")
         button("Zoom to fit", self.zoom_fit)
         top.AddStretchSpacer()
+        top.Add(wx.StaticText(root, label="Shortcuts"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.shortcuts = wx.Choice(root, choices=list(SHORTCUT_PRESETS))
+        self.shortcuts.SetStringSelection(shortcuts if shortcuts in SHORTCUT_PRESETS else "QOL")
+        self.shortcuts.SetToolTip("Keys that pick a sketch tool, laid out like this CAD program")
+        self.shortcuts.Bind(wx.EVT_CHOICE, self.on_shortcuts)
+        self.save_shortcuts = save_shortcuts
+        top.Add(self.shortcuts, 0, wx.RIGHT, 10)
         top.Add(wx.StaticText(root, label="Grid (mm)"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.grid = wx.Choice(root, choices=GRIDS)
         self.grid.SetSelection(GRIDS.index("1"))
@@ -270,7 +279,7 @@ class SketchFrame(wx.Frame):
         side = wx.BoxSizer(wx.VERTICAL)
         self.tool_buttons = {}
         for tool, label, hint in TOOLS:
-            b = wx.ToggleButton(root, label=label, size=(110, -1))
+            b = wx.ToggleButton(root, label=label, size=(150, -1))
             b.SetToolTip(hint)
             b.Bind(wx.EVT_TOGGLEBUTTON, lambda e, t=tool: (self.c.set_tool(t), self.refresh()))
             side.Add(b, 0, wx.BOTTOM, 2)
@@ -303,6 +312,7 @@ class SketchFrame(wx.Frame):
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.on_grid(None)
+        self._label_tools()
         self.Layout()
         wx.CallAfter(self.zoom_fit)
         wx.CallAfter(self.refresh)
@@ -333,6 +343,18 @@ class SketchFrame(wx.Frame):
         self.c.grid = 0.0 if choice == "Off" else float(choice) * MM
         self.canvas.Refresh()
 
+    def _label_tools(self) -> None:
+        keys = SHORTCUT_PRESETS[self.shortcuts.GetStringSelection()]
+        for tool, label, _ in TOOLS:
+            key = keys.get(tool)
+            self.tool_buttons[tool].SetLabel(f"{label}  ({key})" if key else label)
+
+    def on_shortcuts(self, event) -> None:
+        self._label_tools()
+        if self.save_shortcuts:
+            self.save_shortcuts(self.shortcuts.GetStringSelection())
+        self.canvas.SetFocus()
+
     def ask_value(self, label: str, current: float) -> Optional[float]:
         with wx.TextEntryDialog(self, label, "QOL-KiCAD: Dimension", f"{current:g}") as dlg:
             if dlg.ShowModal() != wx.ID_OK:
@@ -347,6 +369,7 @@ class SketchFrame(wx.Frame):
     def on_value(self, event) -> None:
         if self.c.enter(self.value.GetValue()):
             self.value.SetValue("")
+            self.canvas.SetFocus()  # so letter keys pick tools again
         self.refresh()
 
     def on_key(self, event) -> None:
@@ -365,10 +388,16 @@ class SketchFrame(wx.Frame):
             self.c.select_all()
         elif key in (wx.WXK_DELETE, wx.WXK_BACK) and not typing:
             self.c.delete_selection()
-        elif not typing and not command and (chr(key) if 32 < key < 127 else "") in "0123456789.-":
+        elif not typing and not command and 32 < key < 127 and chr(key) in "0123456789.-":
             # typing a number anywhere goes to the value box
             self.value.SetFocus()
             self.value.AppendText(chr(key))
+        elif not typing and not command and not event.AltDown() and 65 <= key <= 90:
+            tool = tool_for_key(self.shortcuts.GetStringSelection(), chr(key), event.ShiftDown())
+            if tool is None:
+                event.Skip()
+                return
+            self.c.set_tool(tool)
         else:
             event.Skip()
             return

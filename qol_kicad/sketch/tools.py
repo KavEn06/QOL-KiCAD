@@ -6,7 +6,7 @@ import math
 from typing import Callable, List, Optional, Sequence, Set, Tuple
 
 from ..geom import Arc, Line, Point, Shape, dist
-from .model import TOL, Sketch, end_of, tangent_arc
+from .model import TOL, Sketch, end_of, nearest_on, tangent_arc
 
 MM = 1e6
 
@@ -20,13 +20,41 @@ TOOLS: Sequence[Tuple[str, str, str]] = (
     ("rect", "Rectangle", "Click two opposite corners, or type width,height after the first."),
     ("trim", "Trim", "Click the piece of an edge to remove."),
     ("extend", "Extend", "Click near the end of an edge to lengthen it to the next edge."),
-    ("fillet", "Fillet", "Type a radius, then click corners to round them."),
-    ("chamfer", "Chamfer", "Type a size, then click corners to cut them."),
+    ("fillet", "Fillet", "Type a radius, then click the two edges of a corner (or the corner itself) to round it."),
+    ("chamfer", "Chamfer", "Type a size, then click the two edges of a corner (or the corner itself) to cut it."),
     ("offset", "Offset", "Select edges first. Type a distance, then click on the side to copy to."),
     ("mirror", "Mirror", "Select edges first, then click two points of the mirror line."),
     ("dimension", "Dimension", "Click a line to set its length, or an arc or circle to set its radius."),
 )
 VALUE_TOOLS = {"fillet": 1.0, "chamfer": 1.0, "offset": 1.0}  # default value in mm
+
+# Keyboard shortcuts: preset -> tool -> key ("L", or "Shift+F").
+# The CAD presets use that program's own sketch key where it has one (marked "own");
+# tools it has no key for keep the QOL key unless that key is taken.
+_QOL = {
+    "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "R", "trim": "T", "extend": "E",
+    "fillet": "F", "chamfer": "Shift+F", "offset": "O", "mirror": "M", "dimension": "D",
+}  # fmt: skip
+SHORTCUT_PRESETS = {
+    "QOL": _QOL,
+    # own: L line, C circle, R rectangle, T trim, O offset, D dimension, F fillet
+    "Fusion": dict(_QOL),
+    # own: L line, A 3-point arc, O offset
+    "SolidWorks": dict(_QOL),
+    # own: L line, A arc, Shift+A tangent arc, C circle, G corner rectangle, M trim, X extend,
+    # Shift+F fillet, O offset, D dimension
+    "Onshape": {
+        "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "G", "trim": "M", "extend": "X",
+        "fillet": "Shift+F", "chamfer": "Shift+C", "offset": "O", "dimension": "D",
+    },  # fmt: skip
+}
+
+
+def tool_for_key(preset: str, key: str, shift: bool = False) -> Optional[str]:
+    """The tool a letter key selects in a shortcut preset."""
+    wanted = ("Shift+" if shift else "") + key.upper()
+    keys = SHORTCUT_PRESETS.get(preset, _QOL)
+    return next((tool for tool, k in keys.items() if k == wanted), None)
 
 
 def parse_numbers(text: str) -> Optional[Tuple[str, List[float]]]:
@@ -63,6 +91,7 @@ class Controller:
         self.placing: List[Shape] = []  # shapes being placed with the mouse, centred on (0, 0)
         self._drag = None  # (kind, base shapes, start point, payload)
         self._chain_from: Optional[Tuple[int, int]] = None
+        self._first: Optional[Tuple[int, Point]] = None  # first edge picked for a fillet or chamfer
 
     # -- helpers --------------------------------------------------------------
     def hint(self) -> str:
@@ -81,9 +110,13 @@ class Controller:
         self._drag = None
         self.points, self.preview, self.box, self.placing = [], [], None, []
         self._chain_from = None
+        if self._first is not None:
+            self._first = None
+            self.selection.clear()
+            self.message = ""
 
     def escape(self) -> None:
-        if self.points or self.placing or self._drag:
+        if self.points or self.placing or self._drag or self._first is not None:
             self.cancel()
         elif self.tool != "select":
             self.set_tool("select")
@@ -117,6 +150,7 @@ class Controller:
 
     def delete_selection(self) -> None:
         if self.selection:
+            self._first, self.preview, self.message = None, [], ""
             self.sketch.checkpoint()
             self.sketch.delete(self.selection)
             self.selection.clear()
@@ -190,6 +224,10 @@ class Controller:
         self.cursor = self._snap(raw, shift)
         if self.placing:
             self.preview = [s.moved(*self.cursor) for s in self.placing]
+        elif self.tool in ("fillet", "chamfer"):
+            self.cursor, self.snap_kind = raw, ""
+            result = self._corner_result(raw)
+            self.preview = result[2] if result else []
         else:
             self.preview = self._draft(self.cursor)
 
@@ -286,15 +324,63 @@ class Controller:
         self.sketch.checkpoint()
         self._edit(self.sketch.extend_at(raw, self.tol), "There is no edge to extend to in that direction.")
 
-    def _press_fillet(self, raw: Point, shift: bool) -> None:
-        self.sketch.checkpoint()
-        done = self.sketch.fillet_at(raw, self.values["fillet"] * MM, self.tol)
-        self._edit(done, "Click a corner where two straight lines meet, long enough for the radius.")
+    def _corner_pick(self, raw: Point) -> Optional[Tuple[int, int, Point, Point, Optional[Point]]]:
+        """The two edges a click at ``raw`` would fillet or chamfer, with where each was clicked."""
+        sk = self.sketch
+        if self._first is None:
+            pair = sk.corner_pair(raw, self.tol)
+            if pair is not None:
+                return pair[0], pair[1], pair[2], pair[2], pair[2]
+            return None
+        near = [(dist(nearest_on(s, raw), raw), k) for k, s in enumerate(sk.shapes)]
+        near = [n for n in near if n[0] <= self.tol]
+        if not near:
+            return None
+        # the edge under the pointer; where it shares a corner with the first edge, the other one
+        closest = min(near)[0]
+        lines = [n for n in near if n[0] <= closest + TOL and n[1] != self._first[0] and isinstance(sk.shapes[n[1]], Line)]
+        if not lines:
+            return None
+        return self._first[0], min(lines)[1], self._first[1], raw, None
 
-    def _press_chamfer(self, raw: Point, shift: bool) -> None:
-        self.sketch.checkpoint()
-        done = self.sketch.chamfer_at(raw, self.values["chamfer"] * MM, self.tol)
-        self._edit(done, "Click a corner where two straight lines meet, long enough for the size.")
+    def _corner_result(self, raw: Point) -> Optional[Tuple[int, int, List[Shape]]]:
+        pick = self._corner_pick(raw)
+        if pick is None:
+            return None
+        i, j, pi, pj, corner = pick
+        out = self.sketch.corner_shapes(self.tool, i, j, pi, pj, self.values[self.tool] * MM, corner)
+        return (i, j, out) if out is not None else None
+
+    def _press_fillet(self, raw: Point, shift: bool) -> None:
+        sk = self.sketch
+        word = "radius" if self.tool == "fillet" else "size"
+        result = self._corner_result(raw)
+        if result is not None:
+            sk.checkpoint()
+            sk.replace_pair(result[0], result[1], result[2])
+            self._first, self.preview = None, []
+            self.selection.clear()
+            return
+        hit = sk.pick(raw, self.tol)
+        if self._corner_pick(raw) is not None:
+            self.message = f"Those two lines are parallel or too short for the {word}."
+            self._first = None
+            self.selection.clear()
+        elif hit is None:
+            self._first = None
+            self.selection.clear()
+            self.message = "Click a straight edge, then the edge it should join, or click a corner."
+        elif not isinstance(sk.shapes[hit], Line):
+            self.message = "Only straight edges can be filleted or chamfered."
+        elif self._first is not None and hit == self._first[0]:
+            self._first = None
+            self.selection.clear()
+        else:
+            self._first = (hit, raw)
+            self.selection = {hit}
+            self.message = "Now click the second edge."
+
+    _press_chamfer = _press_fillet
 
     def _press_offset(self, raw: Point, shift: bool) -> None:
         if not self.selection:
