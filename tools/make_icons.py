@@ -70,7 +70,6 @@ for draw in TOOLBAR:
 FG = (214, 219, 228, 255)  # helper geometry
 BLUE = (86, 164, 255, 255)  # the sketch geometry a tool makes
 ORANGE = (255, 152, 56, 255)  # what the tool changes
-GREEN = (72, 190, 110, 255)
 W = 7
 
 
@@ -203,11 +202,6 @@ def s_fit(d):
     for (x, y), (sx, sy) in zip([(12, 12), (84, 12), (84, 84), (12, 84)], [(1, 1), (-1, 1), (-1, -1), (1, -1)]):
         d.line([(x + 20 * sx, y), (x, y), (x, y + 20 * sy)], fill=FG, width=6, joint="curve")
     d.rectangle([(32, 34), (64, 62)], outline=BLUE, width=6)
-
-
-def s_finish(d):
-    d.ellipse([(8, 8), (88, 88)], fill=GREEN)
-    d.line([(28, 50), (42, 64), (68, 34)], fill=(255, 255, 255, 255), width=9, joint="curve")
 
 
 os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)

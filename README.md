@@ -22,9 +22,9 @@ Live follow reacts after the move, not during the drag: KiCad's plugin API has n
 
 ## Sketch
 
-Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. **Finish Sketch** puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
+Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. **Finish sketch** puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
 
-To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and **Update Group** replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
+To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and **Update group** replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
 
 | Tool | Use |
 |---|---|
@@ -37,7 +37,7 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
 
-The tools are icons in the toolbar at the top (Create, Modify, Inspect, Insert, Select, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch Palette on the right. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
+The tools are icons in the toolbar at the top (Create, Modify, Inspect, Insert, Select, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
 
 Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
 
