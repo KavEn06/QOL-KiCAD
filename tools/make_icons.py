@@ -211,4 +211,11 @@ for suffix, fg in (("", (62, 66, 74)), ("_dark", (226, 228, 232))):
         if name.startswith("s_"):
             img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
             draw(ImageDraw.Draw(img))
+            # crop to the drawing and scale it up to the edges, so no icon carries its own margin
+            box = img.getbbox()
+            scale = min(1.25, (S - 4) / max(box[2] - box[0], box[3] - box[1]))
+            art = img.crop(box)
+            art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
+            img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            img.paste(art, ((S - art.width) // 2, (S - art.height) // 2))
             img.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, "sketch", name[2:] + suffix + ".png"))

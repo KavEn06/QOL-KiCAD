@@ -60,7 +60,7 @@ ACTIONS = {
     "fit": ("Zoom to fit", ""),
 }
 GRID8 = 8
-CELL, ICON, RIBBON_H, CAPTION_H = 36, 30, 68, 16  # button, icon and toolbar height
+CELL, ICON, RIBBON_H, CAPTION_H = 34, 28, 52, 14  # button, icon and toolbar height
 
 # name -> (value, label, default) rows for "Add shape"
 SHAPE_FIELDS = [
@@ -311,18 +311,18 @@ class Ribbon(wx.Window):
     def _layout(self):
         """Buttons as (name, x, y, w, h), group captions as (text, x0, x1), and divider x positions."""
         cells, captions, dividers = [], [], []
-        x, y = GRID8, (RIBBON_H - CAPTION_H - CELL) // 2 + 1
+        x, y = 4, 2
         for caption, names in RIBBON:
             x0 = x
             for name in names:
                 cells.append((name, x, y, CELL, CELL))
-                x += CELL + 2
-            captions.append((caption, x0, x - 2))
-            x += GRID8
+                x += CELL
+            captions.append((caption, x0, x))
+            x += 4
             dividers.append(x - 1)
-            x += GRID8
-        fw = self.GetTextExtent(self.finish_label)[0] + 5 * GRID8
-        cells.append(("finish", max(x, self.GetClientSize()[0] - fw - 1.5 * GRID8), (RIBBON_H - 30) // 2, fw, 30))
+            x += 4
+        fw = self.GetTextExtent(self.finish_label)[0] + 3 * GRID8
+        cells.append(("finish", max(x, self.GetClientSize()[0] - fw - GRID8), (RIBBON_H - 28) // 2, fw, 28))
         return cells, captions, dividers
 
     def _cells(self):
@@ -384,10 +384,10 @@ class Ribbon(wx.Window):
         gc.SetFont(self.GetFont().Smaller(), wx.Colour(*ink, 150))
         for text, x0, x1 in captions:
             tw, th = gc.GetTextExtent(text)
-            gc.DrawText(text, (x0 + x1 - tw) / 2, RIBBON_H - CAPTION_H - 2)
+            gc.DrawText(text, (x0 + x1 - tw) / 2, RIBBON_H - CAPTION_H - 1)
         gc.SetPen(wx.Pen(wx.Colour(*ink, 36), 1))
         for x in dividers:
-            gc.StrokeLine(x + 0.5, GRID8, x + 0.5, RIBBON_H - GRID8)
+            gc.StrokeLine(x + 0.5, 4, x + 0.5, RIBBON_H - 4)
         for name, x, y, cw, ch in cells:
             hover, pressed = name == self.hover, name == self.pressed
             gc.SetPen(wx.TRANSPARENT_PEN)
@@ -454,7 +454,7 @@ class SketchFrame(wx.Frame):
         root = wx.Panel(self)
         self.canvas = Canvas(root, self.c, self.refresh)
         self.ribbon = Ribbon(root, self.on_ribbon, "Update group" if editing else "Finish sketch")
-        pad = 2 * GRID8
+        pad = GRID8
 
         palette = wx.Panel(root)
         rows = wx.BoxSizer(wx.VERTICAL)
@@ -462,7 +462,7 @@ class SketchFrame(wx.Frame):
 
         def row(label: str, control) -> None:
             rows.Add(wx.StaticText(palette, label=label), 0, wx.LEFT | wx.RIGHT, pad)
-            rows.AddSpacer(GRID8 // 2)
+            rows.AddSpacer(2)
             rows.Add(control, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, pad)
             rows.AddSpacer(pad)
 
@@ -485,7 +485,7 @@ class SketchFrame(wx.Frame):
         self.construction.Bind(wx.EVT_CHECKBOX, lambda e: (self.c.toggle_construction(), self.canvas.SetFocus(), self.refresh()))
         rows.Add(self.construction, 0, wx.LEFT | wx.RIGHT, pad)
         palette.SetSizer(rows)
-        palette.SetMinSize((25 * GRID8, -1))
+        palette.SetMinSize((22 * GRID8, -1))
 
         bottom = wx.BoxSizer(wx.HORIZONTAL)
         self.value_label = wx.StaticText(root, label="Value")
