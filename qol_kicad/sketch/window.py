@@ -635,6 +635,10 @@ class SketchFrame(wx.Frame):
         if not real and not self.editing:
             wx.MessageBox("The sketch has no edges to put on the board.", "QOL-KiCAD", wx.OK | wx.ICON_INFORMATION, self)
             return
+        if not real and shapes:
+            text = "Only construction lines are left. Keep at least one normal edge: the group on the board is what holds them."
+            wx.MessageBox(text, "QOL-KiCAD", wx.OK | wx.ICON_INFORMATION, self)
+            return
         loose = open_ends(real)
         if loose and self.layer.GetStringSelection() == "Edge.Cuts":
             text = f"The sketch has {loose} open end{'s' if loose != 1 else ''}, so it is not a closed outline.\nInsert it anyway?"
