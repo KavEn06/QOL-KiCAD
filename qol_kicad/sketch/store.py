@@ -7,6 +7,7 @@ Construction lines are not board items, so they are saved per group in
 from __future__ import annotations
 
 import json
+import os
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..geom import Arc, Line, Point, Shape, bbox
@@ -73,8 +74,9 @@ def save(path: Optional[str], group_id: str, shapes: Sequence[Shape]) -> bool:
     else:
         data[group_id] = {"centre": _centre(real), "construction": [_to_json(s) for s in construction]}
     try:
-        with open(path, "w") as f:
+        with open(path + ".tmp", "w") as f:
             json.dump(data, f, indent=1)
+        os.replace(path + ".tmp", path)  # a failed write leaves the old file as it was
     except OSError:
         return False
     return True
