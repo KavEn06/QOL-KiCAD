@@ -346,7 +346,7 @@ class Sketch:
                 return True
             after = next((t for t in cuts if t > u), cuts[0] + 1.0)
             before = max((t for t in cuts if t <= u), default=cuts[-1] - 1.0)
-            keep = Arc(s.c, s.r, s.a0 + s.sweep * after, s.sweep * (1.0 - (after - before)))
+            keep = replace(s, a0=s.a0 + s.sweep * after, sweep=s.sweep * (1.0 - (after - before)))
             self.shapes[i] = keep
             return True
         before = max((t for t in cuts if t < u - eps), default=None)
@@ -435,7 +435,7 @@ class Sketch:
         if met is None or radius <= 0:
             return None
         out, done, _ = fillet_all([met[0], met[1]], radius, TOL)
-        return out if done else None
+        return _as_guides(out, met[:2]) if done else None
 
     def chamfer_shapes(
         self, i: int, j: int, pi: Point, pj: Point, size: float, corner: Optional[Point] = None
@@ -455,7 +455,7 @@ class Sketch:
             tip = (at[0] + (far[0] - at[0]) * t, at[1] + (far[1] - at[1]) * t)
             new.append(with_end(s, end, tip))
             tips.append(tip)
-        return new + [Line(tips[0], tips[1])]
+        return _as_guides(new + [Line(tips[0], tips[1])], met[:2])
 
     def corner_shapes(
         self, kind: str, i: int, j: int, pi: Point, pj: Point, value: float, corner: Optional[Point] = None
@@ -528,7 +528,7 @@ class Sketch:
             if s.closed:
                 r = s.r + distance if dist(side, s.c) > s.r else s.r - distance
                 if r > TOL:
-                    created.append(Arc.circle(s.c, r))
+                    created.append(replace(s, r=r, ref=None))
         chain = self._chain(indices)
         if chain:
             near = min(chain, key=lambda s: dist(nearest_on(s, side), side))
@@ -597,12 +597,19 @@ def _left_of(s: Shape, q: Point, p: Point) -> bool:
     return inside if s.sweep > 0 else not inside
 
 
+def _as_guides(shapes: Sequence[Shape], sources: Sequence[Shape]) -> List[Shape]:
+    """A corner made between two construction lines is construction too."""
+    if all(s.construction for s in sources):
+        return [replace(s, construction=True) for s in shapes]
+    return list(shapes)
+
+
 def _offset_left(s: Shape, d: float) -> Optional[Shape]:
     if isinstance(s, Line):
         length = s.length
         if length == 0:
             return None
         nx, ny = -(s.b[1] - s.a[1]) / length, (s.b[0] - s.a[0]) / length
-        return Line((s.a[0] + nx * d, s.a[1] + ny * d), (s.b[0] + nx * d, s.b[1] + ny * d))
+        return Line((s.a[0] + nx * d, s.a[1] + ny * d), (s.b[0] + nx * d, s.b[1] + ny * d), construction=s.construction)
     r = s.r - d if s.sweep > 0 else s.r + d
-    return Arc(s.c, r, s.a0, s.sweep) if r > TOL else None
+    return Arc(s.c, r, s.a0, s.sweep, construction=s.construction) if r > TOL else None

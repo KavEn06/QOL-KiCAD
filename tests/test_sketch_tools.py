@@ -416,3 +416,20 @@ def test_point_snaps_still_win_over_inferred_ones():
     c.tol = 1 * MM
     p, kind = draw_to(c, (0, 0.5), (30.2, 0.3))
     assert kind == "end" and p == (30 * MM, 0.0)
+
+
+def test_edits_of_construction_lines_stay_construction():
+    from dataclasses import replace
+
+    g = lambda s: replace(s, construction=True)  # noqa: E731
+    sk = Sketch([g(Arc.circle((0, 0), 10 * MM)), Line((-20 * MM, 0), (20 * MM, 0))])
+    assert sk.trim_at((0, -10 * MM), 0.5 * MM) and sk.shapes[0].construction and not sk.shapes[0].closed
+    sk = Sketch([g(Arc.circle((0, 0), 10 * MM)), g(Line((0, 20 * MM), (30 * MM, 20 * MM)))])
+    assert all(sk.shapes[i].construction for i in sk.offset([0], 2 * MM, (50 * MM, 0)))
+    assert all(sk.shapes[i].construction for i in sk.offset([1], 2 * MM, (0, 50 * MM)))
+    corner = [Line((0, 0), (30 * MM, 0)), Line((30 * MM, 0), (30 * MM, 30 * MM))]
+    for make in ("fillet_shapes", "chamfer_shapes"):
+        both = getattr(Sketch([g(s) for s in corner]), make)(0, 1, (10 * MM, 0), (30 * MM, 10 * MM), 3 * MM)
+        assert len(both) == 3 and all(s.construction for s in both)
+        mixed = getattr(Sketch([g(corner[0]), corner[1]]), make)(0, 1, (10 * MM, 0), (30 * MM, 10 * MM), 3 * MM)
+        assert sorted(s.construction for s in mixed) == [False, False, True]  # the new piece is a real edge
