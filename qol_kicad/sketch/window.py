@@ -357,7 +357,8 @@ class Ribbon(wx.Window):
             self.focus = self.names[(self.names.index(self.focus) + step) % len(self.names)]
             self.Refresh()
         elif key in (wx.WXK_SPACE, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
-            self.on_click(self.focus, True)
+            if not event.IsAutoRepeat():  # a held key must not undo twice
+                self.on_click(self.focus, True)
         elif key == wx.WXK_TAB:
             self.Navigate(wx.NavigationKeyEvent.IsBackward if event.ShiftDown() else wx.NavigationKeyEvent.IsForward)
         else:
@@ -597,6 +598,12 @@ class SketchFrame(wx.Frame):
             self.c.escape()
             self.value.SetValue("")
             self.canvas.SetFocus()
+        elif key == wx.WXK_TAB and self.FindFocus() is self.canvas:
+            # the canvas asks for every key, so Tab would never leave it
+            self.canvas.Navigate(
+                wx.NavigationKeyEvent.IsBackward if event.ShiftDown() else wx.NavigationKeyEvent.IsForward
+            )
+            return
         elif command and key == ord("Z"):
             self.c.redo() if event.ShiftDown() else self.c.undo()
         elif command and key == ord("Y"):
