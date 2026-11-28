@@ -113,6 +113,7 @@ class Controller:
         if self._first is not None:
             self._first = None
             self.selection.clear()
+            self.message = ""
 
     def escape(self) -> None:
         if self.points or self.placing or self._drag or self._first is not None:
@@ -149,7 +150,7 @@ class Controller:
 
     def delete_selection(self) -> None:
         if self.selection:
-            self._first, self.preview = None, []
+            self._first, self.preview, self.message = None, [], ""
             self.sketch.checkpoint()
             self.sketch.delete(self.selection)
             self.selection.clear()
