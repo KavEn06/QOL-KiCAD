@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..geom import Arc, Line, Point, Shape, bbox
@@ -74,9 +75,15 @@ def save(path: Optional[str], group_id: str, shapes: Sequence[Shape]) -> bool:
     else:
         data[group_id] = {"centre": _centre(real), "construction": [_to_json(s) for s in construction]}
     try:
-        with open(path + ".tmp", "w") as f:
-            json.dump(data, f, indent=1)
-        os.replace(path + ".tmp", path)  # a failed write leaves the old file as it was
+        # a fresh temp file, moved into place: a failed write leaves the old file as it was
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".qol-sketch-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(data, f, indent=1)
+            os.replace(tmp, path)
+        except BaseException:
+            os.unlink(tmp)
+            raise
     except OSError:
         return False
     return True
