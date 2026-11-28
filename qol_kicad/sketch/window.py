@@ -44,11 +44,12 @@ ICONS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abs
 
 # Toolbar buttons in groups. Tools come from TOOLS; the rest are ACTIONS.
 RIBBON = (
-    ("select",),
-    ("line", "arc", "tangent", "circle", "rect", "shape", "construction"),
-    ("trim", "extend", "fillet", "chamfer", "offset", "mirror", "dimension"),
-    ("dxf",),
-    ("undo", "redo", "fit"),
+    ("Select", ("select",)),
+    ("Create", ("line", "arc", "tangent", "circle", "rect", "shape", "construction")),
+    ("Modify", ("trim", "extend", "fillet", "chamfer", "offset", "mirror")),
+    ("Inspect", ("dimension",)),
+    ("Insert", ("dxf",)),
+    ("View", ("undo", "redo", "fit")),
 )
 ACTIONS = {
     "shape": ("Add shape", "Rounded rectangle, slot or polygon by size."),
@@ -59,7 +60,7 @@ ACTIONS = {
     "fit": ("Zoom to fit", ""),
 }
 GRID8 = 8
-CELL, ICON, RIBBON_H = 36, 30, 52  # button, icon and toolbar height
+CELL, ICON, RIBBON_H, CAPTION_H = 36, 30, 68, 16  # button, icon and toolbar height
 
 # name -> (value, label, default) rows for "Add shape"
 SHAPE_FIELDS = [
@@ -291,7 +292,7 @@ class Ribbon(wx.Window):
         self.tips: dict = {}
         self.hover: Optional[str] = None
         self.pressed: Optional[str] = None
-        self.names = [n for names in RIBBON for n in names] + ["finish"]
+        self.names = [n for _, names in RIBBON for n in names] + ["finish"]
         self.focus = self.names[0]
         self.dark = is_dark()
         self.bitmaps = {}
@@ -307,17 +308,25 @@ class Ribbon(wx.Window):
         self.Bind(wx.EVT_SET_FOCUS, lambda e: self.Refresh())
         self.Bind(wx.EVT_KILL_FOCUS, lambda e: self.Refresh())
 
-    def _cells(self):
-        """(name, x, y, w, h) of every button. Groups are set apart by a gap only."""
-        cells, x, y = [], GRID8, (RIBBON_H - CELL) // 2
-        for names in RIBBON:
+    def _layout(self):
+        """Buttons as (name, x, y, w, h), group captions as (text, x0, x1), and divider x positions."""
+        cells, captions, dividers = [], [], []
+        x, y = GRID8, (RIBBON_H - CAPTION_H - CELL) // 2 + 1
+        for caption, names in RIBBON:
+            x0 = x
             for name in names:
                 cells.append((name, x, y, CELL, CELL))
                 x += CELL + 2
-            x += 2 * GRID8
+            captions.append((caption, x0, x - 2))
+            x += GRID8
+            dividers.append(x - 1)
+            x += GRID8
         fw = self.GetTextExtent(self.finish_label)[0] + 5 * GRID8
         cells.append(("finish", max(x, self.GetClientSize()[0] - fw - 1.5 * GRID8), (RIBBON_H - 30) // 2, fw, 30))
-        return cells
+        return cells, captions, dividers
+
+    def _cells(self):
+        return self._layout()[0]
 
     def _at(self, x: int, y: int) -> Optional[str]:
         return next((n for n, cx, cy, cw, ch in self._cells() if cx <= x < cx + cw and cy <= y < cy + ch), None)
@@ -371,7 +380,15 @@ class Ribbon(wx.Window):
         gc = wx.GraphicsContext.Create(dc)
         ink = (255, 255, 255) if self.dark else (0, 0, 0)
         focused = self.HasFocus()
-        for name, x, y, cw, ch in self._cells():
+        cells, captions, dividers = self._layout()
+        gc.SetFont(self.GetFont().Smaller(), wx.Colour(*ink, 150))
+        for text, x0, x1 in captions:
+            tw, th = gc.GetTextExtent(text)
+            gc.DrawText(text, (x0 + x1 - tw) / 2, RIBBON_H - CAPTION_H - 2)
+        gc.SetPen(wx.Pen(wx.Colour(*ink, 36), 1))
+        for x in dividers:
+            gc.StrokeLine(x + 0.5, GRID8, x + 0.5, RIBBON_H - GRID8)
+        for name, x, y, cw, ch in cells:
             hover, pressed = name == self.hover, name == self.pressed
             gc.SetPen(wx.TRANSPARENT_PEN)
             if name == "finish":

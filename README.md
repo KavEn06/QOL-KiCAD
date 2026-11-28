@@ -37,7 +37,7 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
 
-The tools are icons in the toolbar at the top; hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
+The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Inspect, Insert, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
 
 Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
 
