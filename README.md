@@ -48,7 +48,7 @@ Points snap to ends, midpoints, centres, crossings, edges and the grid. While dr
 
 A small symbol at the cursor shows which snap applies.
 
-**Construction lines** are orange dashed guides to snap to. Press the Construction button (X, or Q in the Onshape layout) to draw new edges as construction lines, or with edges selected to switch them. They are never put on the board. They are saved per group in `<board>.qol-sketch.json` next to the board file, and come back when the group is opened again, so the board has to be saved to a file to keep them.  Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
+**Construction lines** are orange dashed guides to snap to. Press the Construction button (X, or Q in the Onshape layout) to draw new edges as construction lines, or with edges selected to switch them. They are never put on the board. They are saved per group in `<board>.qol-sketch.json` next to the board file, and come back when the group is opened again, so the board has to be saved to a file to keep them. Undo in the PCB editor does not bring back changes to construction lines.  Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
 
 Letter keys pick tools. The **Shortcuts** box chooses the layout and is remembered. The Fusion, SolidWorks and Onshape layouts use that program's own sketch key where it has one; tools it has no key for keep the QOL key.
 
