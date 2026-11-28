@@ -1,28 +1,57 @@
-"""The sketch window: a canvas, a tool column and a value box around a Controller."""
+"""The sketch window: an icon toolbar, a canvas, a palette and a value box around a Controller."""
 
 from __future__ import annotations
 
 import math
+import os
 from typing import Callable, List, Optional, Sequence, Tuple
 
 import wx
 
 from .. import generators
 from ..geom import Line, Point, Shape, bbox, dist, sample
+from . import store
 from .model import TOL, Sketch
 from .tools import MM, SHORTCUT_PRESETS, TOOLS, Controller, tool_for_key
 
 GRIDS = ["Off", "0.1", "0.25", "0.5", "1", "2.54", "5", "10"]
 PICK_PX = 8
 
-BACKGROUND = wx.Colour(24, 26, 32)
-GRID = wx.Colour(60, 64, 76)
-REFERENCE = wx.Colour(120, 124, 136)
-EDGE = wx.Colour(232, 200, 72)
-SELECTED = wx.Colour(80, 200, 255)
-PREVIEW = wx.Colour(255, 255, 255)
+BACKGROUND = wx.Colour(30, 33, 40)
+GRID = wx.Colour(62, 67, 80)
+REFERENCE = wx.Colour(118, 124, 138)
+EDGE = wx.Colour(86, 164, 255)
+CONSTRUCTION = wx.Colour(255, 152, 56)
+SELECTED = wx.Colour(255, 255, 255)
+PREVIEW = wx.Colour(170, 210, 255)
 SNAP = wx.Colour(120, 255, 140)
-TEXT = wx.Colour(210, 214, 224)
+TEXT = wx.Colour(214, 219, 228)
+PANEL = wx.Colour(44, 48, 57)
+PANEL_DARK = wx.Colour(36, 39, 47)
+HOVER = wx.Colour(66, 72, 86)
+ACTIVE = wx.Colour(52, 86, 134)
+DIM = wx.Colour(140, 147, 162)
+
+ICONS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons", "sketch")
+
+# Toolbar: (group caption, [button names]). Tools come from TOOLS; the rest are ACTIONS.
+RIBBON = (
+    ("CREATE", ("line", "arc", "tangent", "circle", "rect", "shape", "construction")),
+    ("MODIFY", ("trim", "extend", "fillet", "chamfer", "offset", "mirror")),
+    ("INSPECT", ("dimension",)),
+    ("INSERT", ("dxf",)),
+    ("SELECT", ("select",)),
+    ("VIEW", ("undo", "redo", "fit")),
+)
+ACTIONS = {
+    "shape": ("Add shape", "Rounded rectangle, slot or polygon by size."),
+    "construction": ("Construction", "Draw new edges as construction lines, or switch the selected edges."),
+    "dxf": ("Insert DXF", "Read a DXF file and place it in the sketch."),
+    "undo": ("Undo", "Cmd/Ctrl+Z"),
+    "redo": ("Redo", "Shift+Cmd/Ctrl+Z"),
+    "fit": ("Zoom to fit", ""),
+}
+CELL, ICON, RIBBON_H = 42, 28, 70
 
 # name -> (value, label, default) rows for "Add shape"
 SHAPE_FIELDS = [
@@ -164,18 +193,19 @@ class Canvas(wx.Window):
         self._stroke(gc, sk.reference, REFERENCE, 1, wx.PENSTYLE_SHORT_DASH)
         plain = [s for i, s in enumerate(sk.shapes) if i not in c.selection]
         chosen = [s for i, s in enumerate(sk.shapes) if i in c.selection]
-        self._stroke(gc, plain, EDGE, 2)
-        self._stroke(gc, chosen, SELECTED, 3)
+        self._stroke(gc, [s for s in plain if s.construction], CONSTRUCTION, 1.5, wx.PENSTYLE_LONG_DASH)
+        self._stroke(gc, [s for s in plain if not s.construction], EDGE, 2)
+        self._stroke(gc, [s for s in chosen if s.construction], SELECTED, 2, wx.PENSTYLE_LONG_DASH)
+        self._stroke(gc, [s for s in chosen if not s.construction], SELECTED, 3)
 
-        gc.SetPen(wx.Pen(EDGE, 1))
-        gc.SetBrush(wx.Brush(BACKGROUND))
+        gc.SetPen(wx.TRANSPARENT_PEN)
         for i, s in enumerate(sk.shapes):
             if s.closed:
                 continue
-            gc.SetPen(wx.Pen(SELECTED if i in c.selection else EDGE, 1))
+            gc.SetBrush(wx.Brush(SELECTED if i in c.selection else CONSTRUCTION if s.construction else TEXT))
             for p in (s.start, s.end):
                 x, y = self.to_screen(p)
-                gc.DrawRectangle(x - 3, y - 3, 6, 6)
+                gc.DrawEllipse(x - 3, y - 3, 6, 6)
 
         for s in chosen[:12]:
             self._label(gc, describe(s), s.mid, SELECTED)
@@ -190,12 +220,145 @@ class Canvas(wx.Window):
             gc.DrawRectangle(min(ax, bx), min(ay, by), abs(bx - ax), abs(by - ay))
         if c.snap_kind and (c.tool != "select" or c.placing):
             x, y = self.to_screen(c.cursor)
+            for a, b in c.guides:
+                gc.SetPen(wx.Pen(SNAP, 1, wx.PENSTYLE_DOT))
+                gc.StrokeLine(*self.to_screen(a), *self.to_screen(b))
             gc.SetPen(wx.Pen(SNAP, 2))
             gc.SetBrush(wx.TRANSPARENT_BRUSH)
-            gc.DrawEllipse(x - 5, y - 5, 10, 10)
+            gc.DrawEllipse(x - 4, y - 4, 8, 8)
             if c.snap_kind != "grid":
-                gc.SetFont(self.GetFont(), SNAP)
-                gc.DrawText(c.snap_kind, x + 8, y + 6)
+                self._glyph(gc, c.snap_kind, x + 12, y + 10)
+
+    def _glyph(self, gc, kind: str, x: float, y: float) -> None:
+        """A small constraint-style symbol for the snap in use, in a 16 px box at (x, y)."""
+        gc.SetPen(wx.TRANSPARENT_PEN)
+        gc.SetBrush(wx.Brush(PANEL))
+        gc.DrawRoundedRectangle(x - 3, y - 3, 22, 22, 4)
+        gc.SetPen(wx.Pen(SNAP, 2))
+        gc.SetBrush(wx.TRANSPARENT_BRUSH)
+        if kind == "end":
+            gc.DrawRectangle(x + 3, y + 3, 10, 10)
+        elif kind == "middle":
+            gc.StrokeLines([(x + 8, y + 2), (x + 15, y + 14), (x + 1, y + 14), (x + 8, y + 2)])
+        elif kind == "centre":
+            gc.DrawEllipse(x + 1, y + 1, 14, 14)
+            gc.DrawEllipse(x + 7, y + 7, 2, 2)
+        elif kind == "crossing":
+            gc.StrokeLine(x + 2, y + 2, x + 14, y + 14)
+            gc.StrokeLine(x + 14, y + 2, x + 2, y + 14)
+        elif kind == "on edge":
+            gc.StrokeLine(x, y + 14, x + 16, y + 2)
+            gc.DrawEllipse(x + 5, y + 5, 6, 6)
+        elif kind == "tangent":
+            gc.DrawEllipse(x + 2, y + 5, 11, 11)
+            gc.StrokeLine(x, y + 4, x + 16, y + 4)
+        elif kind == "perpendicular":
+            gc.StrokeLine(x + 1, y + 14, x + 15, y + 14)
+            gc.StrokeLine(x + 8, y + 14, x + 8, y + 2)
+        elif kind == "horizontal":
+            gc.StrokeLine(x + 1, y + 8, x + 15, y + 8)
+        elif kind == "vertical":
+            gc.StrokeLine(x + 8, y + 1, x + 8, y + 15)
+        else:  # in line with another point
+            gc.SetPen(wx.Pen(SNAP, 2, wx.PENSTYLE_DOT))
+            gc.StrokeLine(x + 1, y + 8, x + 15, y + 8)
+
+
+class Ribbon(wx.Window):
+    """The icon toolbar, painted by hand so it looks the same on every platform."""
+
+    def __init__(self, parent, on_click: Callable[[str], None], finish_label: str):
+        super().__init__(parent, size=(-1, RIBBON_H), style=wx.FULL_REPAINT_ON_RESIZE)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.SetMinSize((-1, RIBBON_H))
+        self.on_click = on_click
+        self.finish_label = finish_label
+        self.active: set = set()
+        self.tips: dict = {}
+        self.hover: Optional[str] = None
+        self.bitmaps = {}
+        for name in [n for _, names in RIBBON for n in names] + ["finish"]:
+            path = os.path.join(ICONS, name + ".png")
+            self.bitmaps[name] = wx.Bitmap(path, wx.BITMAP_TYPE_PNG) if os.path.exists(path) else None
+        self.Bind(wx.EVT_PAINT, self.on_paint)
+        self.Bind(wx.EVT_MOTION, self.on_motion)
+        self.Bind(wx.EVT_LEAVE_WINDOW, self.on_leave)
+        self.Bind(wx.EVT_LEFT_DOWN, self.on_down)
+
+    def _cells(self):
+        """(name, x, y, w, h) of every button, and (caption, x, w) of every group."""
+        cells, groups, x = [], [], 10
+        for caption, names in RIBBON:
+            for k, name in enumerate(names):
+                cells.append((name, x + k * CELL, 6, CELL - 2, CELL - 2))
+            groups.append((caption, x, len(names) * CELL))
+            x += len(names) * CELL + 16
+        w = self.GetClientSize()[0]
+        fw = 150
+        cells.append(("finish", max(x, w - fw - 10), 12, fw, RIBBON_H - 26))
+        return cells, groups
+
+    def _at(self, x: int, y: int) -> Optional[str]:
+        return next((n for n, cx, cy, cw, ch in self._cells()[0] if cx <= x < cx + cw and cy <= y < cy + ch), None)
+
+    def set_active(self, active: set) -> None:
+        if active != self.active:
+            self.active = set(active)
+            self.Refresh()
+
+    def on_motion(self, event) -> None:
+        name = self._at(event.GetX(), event.GetY())
+        if name != self.hover:
+            self.hover = name
+            self.SetToolTip(self.tips.get(name, "") if name else "")
+            self.Refresh()
+
+    def on_leave(self, event) -> None:
+        if self.hover is not None:
+            self.hover = None
+            self.Refresh()
+
+    def on_down(self, event) -> None:
+        name = self._at(event.GetX(), event.GetY())
+        if name:
+            self.on_click(name)
+
+    def on_paint(self, event) -> None:
+        dc = wx.AutoBufferedPaintDC(self)
+        dc.SetBackground(wx.Brush(PANEL))
+        dc.Clear()
+        gc = wx.GraphicsContext.Create(dc)
+        w, h = self.GetClientSize()
+        cells, groups = self._cells()
+        small = self.GetFont().Scaled(0.8)
+        for name, x, y, cw, ch in cells:
+            if name == "finish":
+                gc.SetPen(wx.TRANSPARENT_PEN)
+                gc.SetBrush(wx.Brush(wx.Colour(56, 150, 88) if self.hover == name else wx.Colour(46, 125, 74)))
+                gc.DrawRoundedRectangle(x, y, cw, ch, 6)
+                if self.bitmaps[name]:
+                    gc.DrawBitmap(self.bitmaps[name], x + 10, y + (ch - 24) / 2, 24, 24)
+                gc.SetFont(self.GetFont().Bold(), wx.WHITE)
+                tw, th = gc.GetTextExtent(self.finish_label)
+                gc.DrawText(self.finish_label, x + 42, y + (ch - th) / 2)
+                continue
+            if name in self.active or name == self.hover:
+                gc.SetPen(wx.TRANSPARENT_PEN)
+                gc.SetBrush(wx.Brush(ACTIVE if name in self.active else HOVER))
+                gc.DrawRoundedRectangle(x, y, cw, ch, 5)
+            if name in self.active:
+                gc.SetBrush(wx.Brush(EDGE))
+                gc.DrawRectangle(x + 5, y + ch - 3, cw - 10, 3)
+            if self.bitmaps[name]:
+                gc.DrawBitmap(self.bitmaps[name], x + (cw - ICON) / 2, y + (ch - ICON) / 2 - 1, ICON, ICON)
+        gc.SetFont(small, DIM)
+        for caption, x, gw in groups:
+            tw, th = gc.GetTextExtent(caption)
+            gc.DrawText(caption, x + (gw - tw) / 2, h - th - 5)
+            gc.SetPen(wx.Pen(HOVER, 1))
+            gc.StrokeLine(x + gw + 6, 10, x + gw + 6, h - 10)
+        gc.SetPen(wx.Pen(PANEL_DARK, 1))
+        gc.StrokeLine(0, h - 1, w, h - 1)
 
 
 def describe(s: Shape) -> str:
@@ -238,75 +401,74 @@ class SketchFrame(wx.Frame):
         self._saved = list(self.sketch.shapes)
 
         root = wx.Panel(self)
+        root.SetBackgroundColour(PANEL_DARK)
         self.canvas = Canvas(root, self.c, self.refresh)
+        self.ribbon = Ribbon(root, self.on_ribbon, "UPDATE GROUP" if editing else "FINISH SKETCH")
 
-        top = wx.BoxSizer(wx.HORIZONTAL)
+        def text(parent, label: str, colour=TEXT):
+            t = wx.StaticText(parent, label=label)
+            t.SetForegroundColour(colour)
+            return t
 
-        def button(label: str, handler, tip: str = ""):
-            b = wx.Button(root, label=label)
-            b.Bind(wx.EVT_BUTTON, lambda e: (handler(), self.refresh()))
-            if tip:
-                b.SetToolTip(tip)
-            top.Add(b, 0, wx.RIGHT, 4)
-            return b
+        palette = wx.Panel(root)
+        palette.SetBackgroundColour(PANEL)
+        rows = wx.BoxSizer(wx.VERTICAL)
+        title = text(palette, "SKETCH PALETTE", DIM)
+        title.SetFont(title.GetFont().Scaled(0.85).Bold())
+        rows.Add(title, 0, wx.ALL, 10)
 
-        button("Import DXF…", self.import_dxf, "Read a DXF file and place it in the sketch")
-        button("Add shape…", self.add_shape, "Rounded rectangle, slot or polygon by size")
-        button("Undo", self.c.undo, "Cmd/Ctrl+Z")
-        button("Redo", self.c.redo, "Shift+Cmd/Ctrl+Z")
-        button("Zoom to fit", self.zoom_fit)
-        top.AddStretchSpacer()
-        top.Add(wx.StaticText(root, label="Shortcuts"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.shortcuts = wx.Choice(root, choices=list(SHORTCUT_PRESETS))
+        def row(label: str, control) -> None:
+            rows.Add(text(palette, label), 0, wx.LEFT | wx.RIGHT, 10)
+            rows.Add(control, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.construction = wx.CheckBox(palette, label="")
+        self.construction.Bind(wx.EVT_CHECKBOX, lambda e: (self.c.toggle_construction(), self.canvas.SetFocus(), self.refresh()))
+        line = wx.BoxSizer(wx.HORIZONTAL)
+        line.Add(self.construction, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.construction_label = text(palette, "Construction")
+        line.Add(self.construction_label, 0, wx.ALIGN_CENTER_VERTICAL)
+        rows.Add(line, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        self.grid = wx.Choice(palette, choices=GRIDS)
+        self.grid.SetSelection(GRIDS.index("1"))
+        self.grid.Bind(wx.EVT_CHOICE, self.on_grid)
+        row("Grid (mm)", self.grid)
+        self.layer = wx.Choice(palette, choices=list(layers))
+        self.layer.SetSelection(layer_index)
+        row("Layer", self.layer)
+        self.name = wx.TextCtrl(palette, value=name or "outline")
+        row("Group name", self.name)
+        self.shortcuts = wx.Choice(palette, choices=list(SHORTCUT_PRESETS))
         self.shortcuts.SetStringSelection(shortcuts if shortcuts in SHORTCUT_PRESETS else "QOL")
         self.shortcuts.SetToolTip("Keys that pick a sketch tool, laid out like this CAD program")
         self.shortcuts.Bind(wx.EVT_CHOICE, self.on_shortcuts)
         self.save_shortcuts = save_shortcuts
-        top.Add(self.shortcuts, 0, wx.RIGHT, 10)
-        top.Add(wx.StaticText(root, label="Grid (mm)"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.grid = wx.Choice(root, choices=GRIDS)
-        self.grid.SetSelection(GRIDS.index("1"))
-        self.grid.Bind(wx.EVT_CHOICE, self.on_grid)
-        top.Add(self.grid, 0, wx.RIGHT, 10)
-        top.Add(wx.StaticText(root, label="Layer"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.layer = wx.Choice(root, choices=list(layers))
-        self.layer.SetSelection(layer_index)
-        top.Add(self.layer, 0, wx.RIGHT, 10)
-        top.Add(wx.StaticText(root, label="Group name"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.name = wx.TextCtrl(root, value=name or "outline", size=(130, -1))
-        top.Add(self.name, 0)
+        row("Shortcuts", self.shortcuts)
+        palette.SetSizer(rows)
+        palette.SetMinSize((190, -1))
 
-        side = wx.BoxSizer(wx.VERTICAL)
-        self.tool_buttons = {}
-        for tool, label, hint in TOOLS:
-            b = wx.ToggleButton(root, label=label, size=(150, -1))
-            b.SetToolTip(hint)
-            b.Bind(wx.EVT_TOGGLEBUTTON, lambda e, t=tool: (self.c.set_tool(t), self.refresh()))
-            side.Add(b, 0, wx.BOTTOM, 2)
-            self.tool_buttons[tool] = b
-
+        bar = wx.Panel(root)
+        bar.SetBackgroundColour(PANEL)
         bottom = wx.BoxSizer(wx.HORIZONTAL)
-        self.value_label = wx.StaticText(root, label="Value")
-        bottom.Add(self.value_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.value = wx.TextCtrl(root, size=(110, -1), style=wx.TE_PROCESS_ENTER)
+        self.value_label = text(bar, "Value")
+        bottom.Add(self.value_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
+        self.value = wx.TextCtrl(bar, size=(110, -1), style=wx.TE_PROCESS_ENTER)
         self.value.Bind(wx.EVT_TEXT_ENTER, self.on_value)
-        bottom.Add(self.value, 0, wx.RIGHT, 10)
-        self.status = wx.StaticText(root, label="", style=wx.ST_ELLIPSIZE_END)
-        bottom.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL)
-        cancel = wx.Button(root, label="Cancel")
+        bottom.Add(self.value, 0, wx.RIGHT | wx.TOP | wx.BOTTOM, 6)
+        self.status = wx.StaticText(bar, label="", style=wx.ST_ELLIPSIZE_END)
+        self.status.SetForegroundColour(TEXT)
+        bottom.Add(self.status, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+        cancel = wx.Button(bar, label="Cancel")
         cancel.Bind(wx.EVT_BUTTON, lambda e: self.Close())
-        bottom.Add(cancel, 0, wx.LEFT, 6)
-        finish = wx.Button(root, label="Update group" if editing else "Insert as group")
-        finish.Bind(wx.EVT_BUTTON, lambda e: self.finish())
-        bottom.Add(finish, 0, wx.LEFT, 6)
+        bottom.Add(cancel, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
+        bar.SetSizer(bottom)
 
         middle = wx.BoxSizer(wx.HORIZONTAL)
-        middle.Add(side, 0, wx.RIGHT, 6)
         middle.Add(self.canvas, 1, wx.EXPAND)
+        middle.Add(palette, 0, wx.EXPAND | wx.LEFT, 1)
         outer = wx.BoxSizer(wx.VERTICAL)
-        outer.Add(top, 0, wx.EXPAND | wx.ALL, 6)
-        outer.Add(middle, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
-        outer.Add(bottom, 0, wx.EXPAND | wx.ALL, 6)
+        outer.Add(self.ribbon, 0, wx.EXPAND)
+        outer.Add(middle, 1, wx.EXPAND)
+        outer.Add(bar, 0, wx.EXPAND | wx.TOP, 1)
         root.SetSizer(outer)
 
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
@@ -320,8 +482,11 @@ class SketchFrame(wx.Frame):
     # -- state ------------------------------------------------------------------
     def refresh(self) -> None:
         c = self.c
-        for tool, b in self.tool_buttons.items():
-            b.SetValue(tool == c.tool and not c.placing)
+        active = set() if c.placing else {c.tool}
+        if c.construction:
+            active.add("construction")
+        self.ribbon.set_active(active)
+        self.construction.SetValue(c.construction)
         if c.tool in c.values:
             label = f"{c.tool.capitalize()} (mm): {c.values[c.tool]:g}"
         else:
@@ -344,10 +509,34 @@ class SketchFrame(wx.Frame):
         self.canvas.Refresh()
 
     def _label_tools(self) -> None:
+        """Tooltips: the name, the key in the chosen preset, and what to do."""
         keys = SHORTCUT_PRESETS[self.shortcuts.GetStringSelection()]
-        for tool, label, _ in TOOLS:
-            key = keys.get(tool)
-            self.tool_buttons[tool].SetLabel(f"{label}  ({key})" if key else label)
+        names = {tool: (label, hint) for tool, label, hint in TOOLS}
+        names.update(ACTIONS)
+        names["finish"] = ("Finish sketch", "Put the sketch on the board as a group and close.")
+        for name, (label, hint) in names.items():
+            key = keys.get(name)
+            self.ribbon.tips[name] = (f"{label} ({key})" if key else label) + (f"\n{hint}" if hint else "")
+        key = keys.get("construction")
+        self.construction_label.SetLabel(f"Construction ({key})" if key else "Construction")
+
+    def on_ribbon(self, name: str) -> None:
+        actions = {
+            "shape": self.add_shape,
+            "construction": self.c.toggle_construction,
+            "dxf": self.import_dxf,
+            "undo": self.c.undo,
+            "redo": self.c.redo,
+            "fit": self.zoom_fit,
+            "finish": self.finish,
+        }
+        if name in actions:
+            actions[name]()
+        else:
+            self.c.set_tool(name)
+        if self:  # finish() may have closed the window
+            self.canvas.SetFocus()
+            self.refresh()
 
     def on_shortcuts(self, event) -> None:
         self._label_tools()
@@ -397,7 +586,10 @@ class SketchFrame(wx.Frame):
             if tool is None:
                 event.Skip()
                 return
-            self.c.set_tool(tool)
+            if tool == "construction":
+                self.c.toggle_construction()
+            else:
+                self.c.set_tool(tool)
         else:
             event.Skip()
             return
@@ -439,10 +631,11 @@ class SketchFrame(wx.Frame):
 
     def finish(self) -> None:
         shapes = list(self.sketch.shapes)
-        if not shapes and not self.editing:
-            wx.MessageBox("The sketch is empty.", "QOL-KiCAD", wx.OK | wx.ICON_INFORMATION, self)
+        real = store.split(shapes)[0]
+        if not real and not self.editing:
+            wx.MessageBox("The sketch has no edges to put on the board.", "QOL-KiCAD", wx.OK | wx.ICON_INFORMATION, self)
             return
-        loose = open_ends(shapes)
+        loose = open_ends(real)
         if loose and self.layer.GetStringSelection() == "Edge.Cuts":
             text = f"The sketch has {loose} open end{'s' if loose != 1 else ''}, so it is not a closed outline.\nInsert it anyway?"
             if wx.MessageBox(text, "QOL-KiCAD", wx.YES_NO | wx.ICON_WARNING, self) != wx.YES:
