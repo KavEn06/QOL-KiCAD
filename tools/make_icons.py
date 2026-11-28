@@ -55,11 +55,164 @@ def sketch(d, fg, hi):
     d.polygon([(44, 90), (48, 72), (60, 80)], fill=hi)
 
 
-for name, draw in list(globals().items()):
-    if not callable(draw) or name in ("Image", "ImageDraw"):
-        continue
+TOOLBAR = [trim, clean, fillet, generate, import_dxf, live_follow, sketch]
+
+for draw in TOOLBAR:
+    name = draw.__name__
     for suffix, fg, hi in (("", (60, 60, 60, 255), (210, 60, 40, 255)), ("_dark", (225, 225, 225, 255), (255, 140, 90, 255))):
         img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         draw(ImageDraw.Draw(img), fg, hi)
         for size in (24, 48):
             img.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, f"{name}{suffix}_{size}.png"))
+
+
+# -- icons of the sketch window's own toolbar (always on a dark background) ------
+FG = (214, 219, 228, 255)  # helper geometry
+BLUE = (86, 164, 255, 255)  # the sketch geometry a tool makes
+ORANGE = (255, 152, 56, 255)  # what the tool changes
+GREEN = (72, 190, 110, 255)
+W = 7
+
+
+def dot(d, p, fill=FG, r=6):
+    d.ellipse([(p[0] - r, p[1] - r), (p[0] + r, p[1] + r)], fill=fill)
+
+
+def dashed(d, a, b, fill, width=5, dash=10, gap=8):
+    length = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    t = 0.0
+    while t < length:
+        e = min(t + dash, length)
+        d.line([(a[0] + ux * t, a[1] + uy * t), (a[0] + ux * e, a[1] + uy * e)], fill=fill, width=width)
+        t += dash + gap
+
+
+def s_select(d):
+    d.polygon([(26, 10), (26, 72), (41, 58), (52, 84), (63, 79), (52, 54), (72, 54)], fill=FG)
+
+
+def s_line(d):
+    d.line([(18, 76), (78, 20)], fill=BLUE, width=W)
+    dot(d, (18, 76))
+    dot(d, (78, 20))
+
+
+def s_arc(d):
+    d.arc([(14, 26), (82, 94)], 195, 345, fill=BLUE, width=W)
+    dot(d, (16, 52))
+    dot(d, (80, 52))
+    dot(d, (48, 26))
+
+
+def s_tangent(d):
+    d.line([(10, 76), (44, 76)], fill=FG, width=W)
+    d.arc([(8, 4), (80, 76)], 0, 90, fill=BLUE, width=W)
+    dot(d, (44, 76))
+    dot(d, (80, 40))
+
+
+def s_circle(d):
+    d.ellipse([(14, 14), (82, 82)], outline=BLUE, width=W)
+    dot(d, (48, 48))
+
+
+def s_rect(d):
+    d.rectangle([(14, 24), (82, 72)], outline=BLUE, width=W)
+    dot(d, (14, 24))
+    dot(d, (82, 72))
+
+
+def s_shape(d):
+    d.rounded_rectangle([(10, 40), (70, 80)], radius=20, outline=BLUE, width=W)
+    d.line([(74, 10), (74, 38)], fill=ORANGE, width=6)
+    d.line([(60, 24), (88, 24)], fill=ORANGE, width=6)
+
+
+def s_trim(d):
+    d.line([(12, 64), (84, 64)], fill=BLUE, width=W)
+    d.line([(60, 86), (60, 44)], fill=BLUE, width=W)
+    dashed(d, (60, 40), (60, 10), FG, 5, 7, 6)
+    d.line([(46, 12), (74, 36)], fill=ORANGE, width=5)
+    d.line([(74, 12), (46, 36)], fill=ORANGE, width=5)
+
+
+def s_extend(d):
+    d.line([(80, 10), (80, 86)], fill=FG, width=W)
+    d.line([(10, 48), (40, 48)], fill=BLUE, width=W)
+    dashed(d, (44, 48), (64, 48), ORANGE, 6, 8, 6)
+    d.polygon([(76, 48), (58, 36), (58, 60)], fill=ORANGE)
+
+
+def s_fillet(d):
+    d.line([(12, 18), (50, 18)], fill=BLUE, width=W)
+    d.line([(80, 48), (80, 86)], fill=BLUE, width=W)
+    d.arc([(20, 18), (80, 78)], 270, 360, fill=ORANGE, width=W)
+
+
+def s_chamfer(d):
+    d.line([(12, 18), (48, 18)], fill=BLUE, width=W)
+    d.line([(80, 50), (80, 86)], fill=BLUE, width=W)
+    d.line([(48, 18), (80, 50)], fill=ORANGE, width=W)
+
+
+def s_offset(d):
+    d.line([(12, 82), (12, 14), (82, 14)], fill=BLUE, width=W, joint="curve")
+    d.line([(36, 82), (36, 38), (82, 38)], fill=ORANGE, width=W, joint="curve")
+
+
+def s_mirror(d):
+    dashed(d, (48, 8), (48, 88), FG, 5, 9, 7)
+    d.polygon([(38, 24), (38, 72), (10, 72)], outline=BLUE, width=6)
+    d.polygon([(58, 24), (58, 72), (86, 72)], outline=ORANGE, width=6)
+
+
+def s_dimension(d):
+    d.line([(14, 76), (82, 76)], fill=BLUE, width=W)
+    d.line([(14, 62), (14, 22)], fill=FG, width=4)
+    d.line([(82, 62), (82, 22)], fill=FG, width=4)
+    d.line([(24, 34), (72, 34)], fill=ORANGE, width=5)
+    d.polygon([(16, 34), (30, 26), (30, 42)], fill=ORANGE)
+    d.polygon([(80, 34), (66, 26), (66, 42)], fill=ORANGE)
+
+
+def s_construction(d):
+    dashed(d, (14, 80), (82, 16), ORANGE, 6, 13, 9)
+    dot(d, (14, 80))
+    dot(d, (82, 16))
+
+
+def s_dxf(d):
+    d.line([(34, 12), (66, 12), (84, 30), (84, 84), (34, 84), (34, 60)], fill=FG, width=6, joint="curve")
+    d.line([(64, 12), (64, 32), (84, 32)], fill=FG, width=5)
+    d.line([(8, 40), (40, 40)], fill=ORANGE, width=7)
+    d.polygon([(56, 40), (36, 26), (36, 54)], fill=ORANGE)
+
+
+def s_undo(d):
+    d.arc([(22, 28), (78, 84)], 200, 80, fill=FG, width=W)
+    d.polygon([(10, 34), (36, 30), (22, 56)], fill=FG)
+
+
+def s_redo(d):
+    d.arc([(18, 28), (74, 84)], 100, 340, fill=FG, width=W)
+    d.polygon([(86, 34), (60, 30), (74, 56)], fill=FG)
+
+
+def s_fit(d):
+    for (x, y), (sx, sy) in zip([(12, 12), (84, 12), (84, 84), (12, 84)], [(1, 1), (-1, 1), (-1, -1), (1, -1)]):
+        d.line([(x + 20 * sx, y), (x, y), (x, y + 20 * sy)], fill=FG, width=6, joint="curve")
+    d.rectangle([(32, 34), (64, 62)], outline=BLUE, width=6)
+
+
+def s_finish(d):
+    d.ellipse([(8, 8), (88, 88)], fill=GREEN)
+    d.line([(28, 50), (42, 64), (68, 34)], fill=(255, 255, 255, 255), width=9, joint="curve")
+
+
+os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)
+for name, draw in list(globals().items()):
+    if name.startswith("s_"):
+        img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        draw(ImageDraw.Draw(img))
+        img.resize((64, 64), Image.LANCZOS).save(os.path.join(OUT, "sketch", name[2:] + ".png"))
