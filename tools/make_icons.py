@@ -72,9 +72,25 @@ FG = (0, 0, 0, 0)  # the geometry; set per theme below
 HELP = (0, 0, 0, 0)  # what the tool works against
 ORANGE = (240, 124, 20, 255)  # points picked, and what the tool changes
 W = 8
+THIN = 0.55  # stroke widths below are multiplied by this
 
 
-def dot(d, p, fill=None, r=8):
+class Thin:
+    """Draws with every stroke thinned, so the lines end up fine like a CAD toolbar's."""
+
+    def __init__(self, d, factor):
+        self.d, self.factor = d, factor
+
+    def __getattr__(self, name):
+        def call(*args, **kw):
+            if "width" in kw:
+                kw["width"] = max(1, round(kw["width"] * self.factor))
+            return getattr(self.d, name)(*args, **kw)
+
+        return call
+
+
+def dot(d, p, fill=None, r=6):
     fill = fill or ORANGE
     d.ellipse([(p[0] - r, p[1] - r), (p[0] + r, p[1] + r)], fill=fill)
 
@@ -209,11 +225,14 @@ for suffix, fg in (("", (62, 66, 74)), ("_dark", (226, 228, 232))):
     FG, HELP = fg + (255,), fg + (120,)
     for name, draw in list(globals().items()):
         if name.startswith("s_"):
-            img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-            draw(ImageDraw.Draw(img))
-            # crop to the drawing and scale it up to the edges, so no icon carries its own margin
-            box = img.getbbox()
-            scale = min(1.4, (S - 4) / max(box[2] - box[0], box[3] - box[1]))
+            # crop to the drawing and scale it up to the edges, so no icon carries its own margin;
+            # draw twice so the strokes come out equally thin whatever the scale
+            scale = 1.0
+            for _ in range(2):
+                img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+                draw(Thin(ImageDraw.Draw(img), THIN / scale))
+                box = img.getbbox()
+                scale = min(1.4, (S - 4) / max(box[2] - box[0], box[3] - box[1]))
             art = img.crop(box)
             art = art.resize((round(art.width * scale), round(art.height * scale)), Image.LANCZOS)
             img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
