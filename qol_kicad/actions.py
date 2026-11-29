@@ -267,6 +267,7 @@ def _load_dxf(kicad):
 def sketch(kicad, board, params: Params = None) -> str:
     """Open the sketch window on the selected group, or on a new sketch."""
     from .kicad_io import SketchTarget, drawing_layers, layer_name
+    from .sketch import store
     from .sketch.window import SketchFrame
 
     if kicad.get_version().major < 10:  # KiCad 9's API has no groups; shapes would be left ungrouped
@@ -278,13 +279,21 @@ def sketch(kicad, board, params: Params = None) -> str:
         layers.append(target.layer)
 
     def finish(shapes, layer_index, name) -> str:
-        steps = target.write(shapes, layers[layer_index], name)
+        real, construction = store.split(shapes)
+        steps = target.write(real, layers[layer_index], name)
+        notes = []
         if steps == 2:
-            return "The sketch is on the board as a group.\nKiCad needed two undo steps for it: undo twice to take it back."
-        return ""
+            notes.append("The sketch is on the board as a group.\nKiCad needed two undo steps for it: undo twice to take it back.")
+        if not store.save(side_file, target.group_id, shapes):
+            notes.append("The construction lines could not be saved. Save the board to a file first; they are kept next to it.")
+        elif construction:
+            notes.append(f"Construction lines are not put on the board. They are kept in {os.path.basename(side_file)} next to it.")
+        return "\n\n".join(notes)
+
+    side_file = target.side_file()
 
     frame = SketchFrame(
-        shapes=target.shapes,
+        shapes=target.shapes + store.load(side_file, target.group_id, target.shapes),
         reference=target.reference(),
         layers=[layer_name(v) for v in layers],
         layer_index=layers.index(target.layer),

@@ -6,6 +6,7 @@ Coordinates are floats in nanometres, y down, the same as the board.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 from ..geom import TAU, Arc, Line, Point, Shape, dist, intersections, param_of, sample
@@ -17,8 +18,8 @@ FAR = 1e12  # 1 km: long enough to stand in for an infinite line
 
 def reverse(s: Shape) -> Shape:
     if isinstance(s, Line):
-        return Line(s.b, s.a, s.ref)
-    return Arc(s.c, s.r, s.a0 + s.sweep, -s.sweep, s.ref)
+        return replace(s, a=s.b, b=s.a)
+    return replace(s, a0=s.a0 + s.sweep, sweep=-s.sweep)
 
 
 def end_of(s: Shape, end: int) -> Point:
@@ -46,10 +47,10 @@ def on_carrier(s: Shape, end: int, p: Point) -> Shape:
     ang = math.atan2(p[1] - s.c[1], p[0] - s.c[0])
     if end:
         sweep = (ang - s.a0) % TAU if s.sweep > 0 else -((s.a0 - ang) % TAU)
-        return Arc(s.c, s.r, s.a0, sweep or s.sweep, s.ref)
+        return replace(s, sweep=sweep or s.sweep)
     a1 = s.a0 + s.sweep
     sweep = (a1 - ang) % TAU if s.sweep > 0 else -((ang - a1) % TAU)
-    return Arc(s.c, s.r, ang, sweep or s.sweep, s.ref)
+    return replace(s, a0=ang, sweep=sweep or s.sweep)
 
 
 def nearest_on(s: Shape, p: Point) -> Point:
@@ -77,10 +78,12 @@ def mirror_shape(s: Shape, a: Point, b: Point) -> Shape:
         return (2 * fx - p[0], 2 * fy - p[1])
 
     if isinstance(s, Line):
-        return Line(m(s.a), m(s.b))
-    if s.closed:
-        return Arc.circle(m(s.c), s.r)
-    return Arc.from_3pt(m(s.start), m(s.mid), m(s.end))
+        out: Shape = Line(m(s.a), m(s.b))
+    elif s.closed:
+        out = Arc.circle(m(s.c), s.r)
+    else:
+        out = Arc.from_3pt(m(s.start), m(s.mid), m(s.end))
+    return replace(out, construction=s.construction)
 
 
 def tangent_arc(prev: Shape, end: int, to: Point) -> Optional[Shape]:
@@ -218,6 +221,61 @@ class Sketch:
             return (round(p[0] / grid) * grid, round(p[1] / grid) * grid), "grid"
         return p, ""
 
+    def infer(self, p: Point, a: Point, tol: float, skip: Sequence[int] = ()) -> Optional[Tuple[Point, str]]:
+        """Where a line drawn from ``a`` towards ``p`` becomes tangent or perpendicular to a shape."""
+        skipped = set(skip)
+        shapes = [s for i, s in enumerate(self.shapes) if i not in skipped] + self.reference
+        cands: List[Tuple[float, Point, str]] = []
+
+        def add(q: Point, kind: str) -> None:
+            if dist(q, p) <= tol and dist(q, a) > tol:
+                cands.append((dist(q, p), q, kind))
+
+        for s in shapes:
+            at_start = dist(nearest_on(s, a), a) <= TOL
+            if at_start:
+                # leaving a shape: square off a line, along the tangent of a circle
+                if isinstance(s, Line):
+                    ux, uy = -(s.b[1] - s.a[1]) / s.length, (s.b[0] - s.a[0]) / s.length
+                    kind = "perpendicular"
+                else:
+                    ux, uy = -(a[1] - s.c[1]) / s.r, (a[0] - s.c[0]) / s.r
+                    kind = "tangent"
+                k = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+                add((a[0] + ux * k, a[1] + uy * k), kind)
+                continue
+            if dist(nearest_on(s, p), p) > tol:
+                continue
+            if isinstance(s, Line):
+                dx, dy = s.b[0] - s.a[0], s.b[1] - s.a[1]
+                t = ((a[0] - s.a[0]) * dx + (a[1] - s.a[1]) * dy) / (dx * dx + dy * dy)
+                if 0.0 <= t <= 1.0:
+                    add(s.point_at(t), "perpendicular")
+                continue
+            d = dist(a, s.c)
+            if d <= s.r + TOL:
+                continue
+            base, phi = math.atan2(a[1] - s.c[1], a[0] - s.c[0]), math.acos(s.r / d)
+            for ang in (base + phi, base - phi):
+                q = (s.c[0] + s.r * math.cos(ang), s.c[1] + s.r * math.sin(ang))
+                if s.closed or param_of(s, q, TOL) is not None:
+                    add(q, "tangent")
+        if not cands:
+            return None
+        _, q, kind = min(cands, key=lambda c: c[0])
+        return q, kind
+
+    def key_points(self, skip: Sequence[int] = ()) -> List[Point]:
+        """Ends and centres, the points a cursor can line up with."""
+        skipped = set(skip)
+        out: List[Point] = []
+        for s in [s for i, s in enumerate(self.shapes) if i not in skipped] + self.reference:
+            if isinstance(s, Arc):
+                out.append(s.c)
+            if not s.closed:
+                out.extend((s.start, s.end))
+        return out
+
     # -- basic edits (callers take the checkpoint) ----------------------------
     def add(self, shapes: Iterable[Shape]) -> List[int]:
         start = len(self.shapes)
@@ -288,7 +346,7 @@ class Sketch:
                 return True
             after = next((t for t in cuts if t > u), cuts[0] + 1.0)
             before = max((t for t in cuts if t <= u), default=cuts[-1] - 1.0)
-            keep = Arc(s.c, s.r, s.a0 + s.sweep * after, s.sweep * (1.0 - (after - before)))
+            keep = replace(s, a0=s.a0 + s.sweep * after, sweep=s.sweep * (1.0 - (after - before)))
             self.shapes[i] = keep
             return True
         before = max((t for t in cuts if t < u - eps), default=None)
@@ -377,7 +435,7 @@ class Sketch:
         if met is None or radius <= 0:
             return None
         out, done, _ = fillet_all([met[0], met[1]], radius, TOL)
-        return out if done else None
+        return _as_guides(out, met[:2]) if done else None
 
     def chamfer_shapes(
         self, i: int, j: int, pi: Point, pj: Point, size: float, corner: Optional[Point] = None
@@ -397,7 +455,7 @@ class Sketch:
             tip = (at[0] + (far[0] - at[0]) * t, at[1] + (far[1] - at[1]) * t)
             new.append(with_end(s, end, tip))
             tips.append(tip)
-        return new + [Line(tips[0], tips[1])]
+        return _as_guides(new + [Line(tips[0], tips[1])], met[:2])
 
     def corner_shapes(
         self, kind: str, i: int, j: int, pi: Point, pj: Point, value: float, corner: Optional[Point] = None
@@ -470,7 +528,7 @@ class Sketch:
             if s.closed:
                 r = s.r + distance if dist(side, s.c) > s.r else s.r - distance
                 if r > TOL:
-                    created.append(Arc.circle(s.c, r))
+                    created.append(replace(s, r=r, ref=None))
         chain = self._chain(indices)
         if chain:
             near = min(chain, key=lambda s: dist(nearest_on(s, side), side))
@@ -519,14 +577,14 @@ class Sketch:
         if not isinstance(s, Arc) or radius <= TOL:
             return False
         if s.closed:
-            self.shapes[i] = Arc.circle(s.c, radius, s.ref)
+            self.shapes[i] = replace(s, r=radius)
             return True
         chord = dist(s.start, s.end)
         if radius < chord / 2:
             return False
         half = math.asin(min(1.0, chord / (2 * radius)))
         sweep = 2 * half if abs(s.sweep) <= math.pi else TAU - 2 * half
-        bent = Arc(s.c, s.r, s.a0, math.copysign(sweep, s.sweep), s.ref).with_ends(s.start, s.end)
+        bent = replace(s, sweep=math.copysign(sweep, s.sweep)).with_ends(s.start, s.end)
         self.shapes[i] = bent
         return True
 
@@ -539,12 +597,19 @@ def _left_of(s: Shape, q: Point, p: Point) -> bool:
     return inside if s.sweep > 0 else not inside
 
 
+def _as_guides(shapes: Sequence[Shape], sources: Sequence[Shape]) -> List[Shape]:
+    """A corner made between two construction lines is construction too."""
+    if all(s.construction for s in sources):
+        return [replace(s, construction=True) for s in shapes]
+    return list(shapes)
+
+
 def _offset_left(s: Shape, d: float) -> Optional[Shape]:
     if isinstance(s, Line):
         length = s.length
         if length == 0:
             return None
         nx, ny = -(s.b[1] - s.a[1]) / length, (s.b[0] - s.a[0]) / length
-        return Line((s.a[0] + nx * d, s.a[1] + ny * d), (s.b[0] + nx * d, s.b[1] + ny * d))
+        return Line((s.a[0] + nx * d, s.a[1] + ny * d), (s.b[0] + nx * d, s.b[1] + ny * d), construction=s.construction)
     r = s.r - d if s.sweep > 0 else s.r + d
-    return Arc(s.c, r, s.a0, s.sweep) if r > TOL else None
+    return Arc(s.c, r, s.a0, s.sweep, construction=s.construction) if r > TOL else None

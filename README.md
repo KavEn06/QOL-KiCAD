@@ -22,7 +22,7 @@ Live follow reacts after the move, not during the drag: KiCad's plugin API has n
 
 ## Sketch
 
-Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. **Insert as group** puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
+Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. **Finish sketch** puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
 
 To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and **Update group** replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
 
@@ -37,7 +37,18 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
 
-**Import DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon. Points snap to ends, midpoints, centres, crossings, edges and the grid; hold Shift to lock horizontal or vertical. Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
+The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Inspect, Insert, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
+
+Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
+
+- tangent to a circle or arc, and along the tangent when the line starts on one;
+- perpendicular to a line, and square to the line it starts on;
+- horizontal or vertical when it is nearly so (Shift forces it);
+- in line with another end or centre, shown by a dotted guide.
+
+A small symbol at the cursor shows which snap applies.
+
+**Construction lines** are orange dashed guides to snap to. Press the Construction button (X, or Q in the Onshape layout) to draw new edges as construction lines, or with edges selected to switch them. They are never put on the board. They are saved per group in `<board>.qol-sketch.json` next to the board file, and come back when the group is opened again, so the board has to be saved to a file to keep them. Undo in the PCB editor does not bring back changes to construction lines.  Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
 
 Letter keys pick tools. The **Shortcuts** box chooses the layout and is remembered. The Fusion, SolidWorks and Onshape layouts use that program's own sketch key where it has one; tools it has no key for keep the QOL key.
 
@@ -55,10 +66,11 @@ Letter keys pick tools. The **Shortcuts** box chooses the layout and is remember
 | Offset | O | O | O | O |
 | Mirror | M | M | M | none |
 | Dimension | D | D | D | D |
+| Construction | X | X | X | Q |
 
 Esc goes back to Select. Fusion and SolidWorks have few sketch keys of their own, so those two layouts are currently the same as QOL.
 
-The sketch has no constraints: dimensions are applied when typed and not kept afterwards.
+The sketch has no saved constraints yet: snaps and dimensions are applied when used and not kept afterwards.
 
 Undo in the PCB editor: a new group, or an edit that adds shapes, takes two undo steps (KiCad's plugin API cannot create shapes and group them in one step). Other edits are one step.
 
@@ -81,7 +93,7 @@ python3 -m pytest
 
 - `qol_kicad/geom.py`, `outline.py`, `generators.py`, `follow.py`: pure geometry, no KiCad needed.
 - `qol_kicad/dxf.py`: DXF reader (ezdxf).
-- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `window.py` is the wx canvas.
+- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `store.py` keeps construction lines next to the board; `window.py` is the wx toolbar, canvas and palette. `tools/make_icons.py` regenerates the icons.
 - `qol_kicad/kicad_io.py`, `actions.py`, `ui.py`: KiCad IPC bridge, the toolbar actions and their dialogs.
 - `tests/test_smoke_pcbnew.py` needs KiCad's `pcbnew` module, so run the tests with the Python that KiCad uses (`/usr/bin/python3` on Linux); it is skipped otherwise.
 - `tools/make_icons.py` regenerates `icons/`.

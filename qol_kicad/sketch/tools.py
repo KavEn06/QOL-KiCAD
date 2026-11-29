@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Callable, List, Optional, Sequence, Set, Tuple
 
 from ..geom import Arc, Line, Point, Shape, dist
@@ -34,6 +35,7 @@ VALUE_TOOLS = {"fillet": 1.0, "chamfer": 1.0, "offset": 1.0}  # default value in
 _QOL = {
     "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "R", "trim": "T", "extend": "E",
     "fillet": "F", "chamfer": "Shift+F", "offset": "O", "mirror": "M", "dimension": "D",
+    "construction": "X",
 }  # fmt: skip
 SHORTCUT_PRESETS = {
     "QOL": _QOL,
@@ -46,6 +48,7 @@ SHORTCUT_PRESETS = {
     "Onshape": {
         "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "G", "trim": "M", "extend": "X",
         "fillet": "Shift+F", "chamfer": "Shift+C", "offset": "O", "dimension": "D",
+        "construction": "Q",
     },  # fmt: skip
 }
 
@@ -91,7 +94,9 @@ class Controller:
         self.placing: List[Shape] = []  # shapes being placed with the mouse, centred on (0, 0)
         self._drag = None  # (kind, base shapes, start point, payload)
         self._chain_from: Optional[Tuple[int, int]] = None
-        self._first: Optional[Tuple[int, Point]] = None  # first edge picked for a fillet or chamfer
+        self._first: Optional[Tuple[int, Point]] = None
+        self.construction = False  # new shapes are construction lines
+        self.guides: List[Tuple[Point, Point]] = []  # dotted lines to the points the cursor lines up with  # first edge picked for a fillet or chamfer
 
     # -- helpers --------------------------------------------------------------
     def hint(self) -> str:
@@ -109,6 +114,7 @@ class Controller:
             self.sketch.discard_checkpoint()
         self._drag = None
         self.points, self.preview, self.box, self.placing = [], [], None, []
+        self.guides = []
         self._chain_from = None
         if self._first is not None:
             self._first = None
@@ -124,14 +130,64 @@ class Controller:
             self.selection.clear()
 
     def _snap(self, p: Point, shift: bool = False, skip: Sequence[int] = ()) -> Point:
-        q, self.snap_kind = self.sketch.snap(p, self.tol, self.grid, skip)
-        if shift and self.points:
-            a = self.points[-1]
+        """The point a click at ``p`` uses.
+
+        Ends, centres, middles and crossings win. Then a line being drawn
+        snaps tangent or perpendicular, then horizontal, vertical or in line
+        with another point, then the grid. Shift forces horizontal/vertical.
+        """
+        self.guides = []
+        q, kind = self.sketch.snap(p, self.tol, self.grid, skip)
+        a = self.points[-1] if self.points else None
+        lining = a is not None and self.tool in ("line", "mirror")
+        if shift and a is not None:
             q = (q[0], a[1]) if abs(q[0] - a[0]) >= abs(q[1] - a[1]) else (a[0], q[1])
-            self.snap_kind = "horizontal" if q[1] == a[1] else "vertical"
+            kind = "horizontal" if q[1] == a[1] else "vertical"
+        elif kind in ("", "grid", "on edge"):
+            found = self.sketch.infer(p, a, self.tol, skip) if lining else None
+            if found is not None:
+                q, kind = found
+            elif kind != "on edge":
+                q, kind = self._line_up(p, q, kind, a if lining else None, skip)
+        self.snap_kind = kind
         return q
 
+    def _line_up(self, p: Point, q: Point, kind: str, a: Optional[Point], skip: Sequence[int]) -> Tuple[Point, str]:
+        """Pull ``q`` level with the line's start ``a`` and with other points of the sketch."""
+        tol = self.tol
+        x, y = q
+        locked = ""
+        if a is not None and abs(p[1] - a[1]) <= tol < abs(p[0] - a[0]):
+            y, locked = a[1], "horizontal"
+        elif a is not None and abs(p[0] - a[0]) <= tol < abs(p[1] - a[1]):
+            x, locked = a[0], "vertical"
+        others = [k for k in self.sketch.key_points(skip) + self.points[:1] if a is None or dist(k, a) > TOL]
+        level = [k for k in others if abs(k[1] - p[1]) <= tol and abs(k[0] - p[0]) > tol]
+        above = [k for k in others if abs(k[0] - p[0]) <= tol and abs(k[1] - p[1]) > tol]
+        gx = min(above, key=lambda k: abs(k[0] - p[0])) if above and locked != "vertical" else None
+        gy = min(level, key=lambda k: abs(k[1] - p[1])) if level and locked != "horizontal" else None
+        if gx is not None:
+            x = gx[0]
+        if gy is not None:
+            y = gy[1]
+        self.guides = [(k, (x, y)) for k in (gx, gy) if k is not None]
+        return (x, y), locked or ("in line" if self.guides else kind)
+
+    def toggle_construction(self) -> None:
+        """Flip the selected edges between normal and construction, or the mode new edges are drawn in."""
+        sk = self.sketch
+        if not self.selection:
+            self.construction = not self.construction
+            self.message = "New edges are construction lines." if self.construction else "New edges are normal lines."
+            return
+        to = not all(sk.shapes[i].construction for i in self.selection)
+        sk.checkpoint()
+        for i in self.selection:
+            sk.shapes[i] = replace(sk.shapes[i], construction=to)
+
     def _commit(self, shapes: Sequence[Shape]) -> List[int]:
+        if self.construction:
+            shapes = [replace(s, construction=True) for s in shapes]
         self.sketch.checkpoint()
         new = self.sketch.add(shapes)
         if not new:
@@ -225,7 +281,7 @@ class Controller:
         if self.placing:
             self.preview = [s.moved(*self.cursor) for s in self.placing]
         elif self.tool in ("fillet", "chamfer"):
-            self.cursor, self.snap_kind = raw, ""
+            self.cursor, self.snap_kind, self.guides = raw, "", []
             result = self._corner_result(raw)
             self.preview = result[2] if result else []
         else:
