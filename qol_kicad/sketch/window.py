@@ -60,7 +60,7 @@ ACTIONS = {
     "fit": ("Zoom to fit", ""),
 }
 GRID8 = 8
-CELL, ICON, RIBBON_H, CAPTION_H = 34, 28, 52, 14  # button, icon and toolbar height
+CELL, ICON, RIBBON_H, CAPTION_H = 36, 34, 68, 16  # button, icon and toolbar height
 
 # name -> (value, label, default) rows for "Add shape"
 SHAPE_FIELDS = [
@@ -311,18 +311,18 @@ class Ribbon(wx.Window):
     def _layout(self):
         """Buttons as (name, x, y, w, h), group captions as (text, x0, x1), and divider x positions."""
         cells, captions, dividers = [], [], []
-        x, y = 4, 2
+        x, y = GRID8, (RIBBON_H - CAPTION_H - CELL) // 2 + 1
         for caption, names in RIBBON:
             x0 = x
             for name in names:
                 cells.append((name, x, y, CELL, CELL))
-                x += CELL
-            captions.append((caption, x0, x))
-            x += 4
+                x += CELL + 2
+            captions.append((caption, x0, x - 2))
+            x += GRID8
             dividers.append(x - 1)
-            x += 4
-        fw = self.GetTextExtent(self.finish_label)[0] + 3 * GRID8
-        cells.append(("finish", max(x, self.GetClientSize()[0] - fw - GRID8), (RIBBON_H - 28) // 2, fw, 28))
+            x += GRID8
+        fw = self.GetTextExtent(self.finish_label)[0] + 5 * GRID8
+        cells.append(("finish", max(x, self.GetClientSize()[0] - fw - 1.5 * GRID8), (RIBBON_H - 30) // 2, fw, 30))
         return cells, captions, dividers
 
     def _cells(self):
@@ -384,10 +384,10 @@ class Ribbon(wx.Window):
         gc.SetFont(self.GetFont().Smaller(), wx.Colour(*ink, 150))
         for text, x0, x1 in captions:
             tw, th = gc.GetTextExtent(text)
-            gc.DrawText(text, (x0 + x1 - tw) / 2, RIBBON_H - CAPTION_H - 1)
+            gc.DrawText(text, (x0 + x1 - tw) / 2, RIBBON_H - CAPTION_H - 2)
         gc.SetPen(wx.Pen(wx.Colour(*ink, 36), 1))
         for x in dividers:
-            gc.StrokeLine(x + 0.5, 4, x + 0.5, RIBBON_H - 4)
+            gc.StrokeLine(x + 0.5, GRID8, x + 0.5, RIBBON_H - GRID8)
         for name, x, y, cw, ch in cells:
             hover, pressed = name == self.hover, name == self.pressed
             gc.SetPen(wx.TRANSPARENT_PEN)
