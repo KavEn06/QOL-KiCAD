@@ -7,6 +7,7 @@ writes dist/qol-kicad-0.3.0.zip. Needs nothing outside the standard library.
 
 import json
 import os
+import re
 import sys
 import zipfile
 
@@ -78,4 +79,8 @@ def build(version: str) -> str:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    print(build(sys.argv[1].lstrip("v")))
+    version = sys.argv[1].lstrip("v")
+    # KiCad only accepts plain numbers here, so a tag like v0.3.0-rc.1 must not become a release
+    if not re.fullmatch(r"\d{1,4}(\.\d{1,4}(\.\d{1,6})?)?", version):
+        sys.exit(f"'{version}' is not a version KiCad accepts; use up to three numbers, e.g. 0.3.0")
+    print(build(version))
