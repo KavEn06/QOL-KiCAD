@@ -76,13 +76,23 @@ Undo in the PCB editor: a new group, or an edit that adds shapes, takes two undo
 
 ## Install
 
-Copy or symlink this folder into KiCad's plugin directory and restart KiCad:
+1. Download `qol-kicad-<version>.zip` from the [latest release](https://github.com/KavEn06/QOL-KiCAD/releases/latest). Do not unzip it.
+2. In KiCad's main window open **Plugin and Content Manager**, press **Install from File...** and pick the zip.
+3. Say yes when KiCad asks to enable the KiCad API (or tick Preferences > Plugins > Enable KiCad API), then open the PCB editor.
+
+The first time, KiCad sets up a Python environment for the plugin. This needs an internet connection and takes about a minute; the buttons appear in the PCB editor's toolbar when it is done.
+
+To update, install the newer zip the same way. To remove it, use Uninstall in the Plugin and Content Manager.
+
+### From a checkout
+
+For development, copy or symlink this folder into KiCad's plugin directory and restart KiCad:
 
 - Linux: `~/.local/share/kicad/10.0/plugins/`
 - macOS: `~/Documents/KiCad/10.0/plugins/`
 - Windows: `Documents\KiCad\10.0\plugins\`
 
-KiCad creates a Python environment for the plugin and installs `requirements.txt` on first start; the buttons appear when that finishes.
+`python3 tools/make_package.py 0.3.0` builds the zip into `dist/`. Pushing a tag such as `v0.3.0` runs the tests, builds it and attaches it to a GitHub release.
 
 ## Development
 
