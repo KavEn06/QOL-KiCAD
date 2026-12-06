@@ -59,6 +59,7 @@ class Line:
     a: Point
     b: Point
     ref: Optional[str] = field(default=None, compare=False)
+    construction: bool = False  # a sketch guide line: drawn and snapped to, never put on the board
 
     @property
     def start(self) -> Point:
@@ -105,6 +106,7 @@ class Arc:
     a0: float
     sweep: float
     ref: Optional[str] = field(default=None, compare=False)
+    construction: bool = False  # a sketch guide line: drawn and snapped to, never put on the board
 
     @classmethod
     def from_3pt(cls, start: Point, mid: Point, end: Point, ref: Optional[str] = None) -> Union["Arc", Line]:

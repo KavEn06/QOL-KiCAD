@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -178,6 +179,7 @@ class SketchTarget:
         self.shapes: List[Shape] = []
         self.layer = int(BoardLayer.BL_Edge_Cuts)
         self.width = 0
+        self.group_id = group.id.value if group is not None else ""  # after write(): the group written
         for member in board.get_items_by_id(list(group.proto.items)) if group is not None else []:
             shapes = to_shapes(member) if isinstance(member, BoardShape) else None
             if shapes is None:
@@ -205,6 +207,16 @@ class SketchTarget:
     def reference(self) -> List[Shape]:
         """Board outline shapes outside this sketch, shown greyed out and snapped to."""
         return [s for s in EdgeSet.all(self.board).shapes if s.ref not in self.items]
+
+    def side_file(self) -> Optional[str]:
+        """File next to the board for sketch data KiCad cannot hold, or None for an unsaved board."""
+        try:
+            folder, name = self.board.get_project().path, self.board.name
+        except Exception:
+            return None
+        if not folder or not name:
+            return None
+        return os.path.join(folder, os.path.splitext(name)[0] + ".qol-sketch.json")
 
     def write(self, after: Sequence[Shape], layer: int, name: str) -> int:
         """Put ``after`` on the board as the group's shapes. Returns the number of undo steps.
@@ -288,6 +300,7 @@ class SketchTarget:
                 raise
             board.push_commit(commit, message + " (group)")
             steps = 2
+        self.group_id = result.id.value
         try:
             board.clear_selection()
             board.add_to_selection([g for g in board.get_groups() if g.id.value == result.id.value])

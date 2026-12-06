@@ -258,7 +258,9 @@ def test_shortcut_presets():
     assert tool_for_key("Onshape", "F", shift=True) == "fillet"
     assert tool_for_key("QOL", "A", shift=True) == "tangent"
     assert tool_for_key("QOL", "Z") is None
-    names = {t for t, _, _ in TOOLS}
+    names = {t for t, _, _ in TOOLS} | {"construction"}
+    assert tool_for_key("Fusion", "X") == "construction"
+    assert tool_for_key("Onshape", "Q") == "construction"
     for keys in SHORTCUT_PRESETS.values():
         assert set(keys) <= names
         assert len(set(keys.values())) == len(keys)  # no key used twice
@@ -294,3 +296,146 @@ def test_corner_click_on_a_shallow_corner_cuts_at_that_corner():
     click(c, 20, 0)
     xs = sorted(round(p[0] / MM) for s in c.sketch.shapes for p in (s.a, s.b))
     assert xs == [0, 18, 18, 22, 22, 40]
+
+
+# -- construction lines -------------------------------------------------------
+def test_construction_mode_draws_construction_lines_and_x_flips_the_selection():
+    c = make()
+    c.toggle_construction()
+    c.set_tool("line")
+    click(c, 0, 0)
+    click(c, 30, 7)
+    assert c.sketch.shapes[0].construction
+    c.set_tool("select")
+    c.selection = {0}
+    c.toggle_construction()
+    assert not c.sketch.shapes[0].construction and c.construction  # the mode is untouched
+    c.undo()
+    assert c.sketch.shapes[0].construction
+
+
+def test_construction_survives_trim_and_mirror():
+    from dataclasses import replace
+
+    guide = replace(Line((0, 0), (40 * MM, 0)), construction=True)
+    c = make([guide, Line((20 * MM, -10 * MM), (20 * MM, 10 * MM))])
+    c.set_tool("trim")
+    click(c, 30, 0)
+    assert [s.construction for s in c.sketch.shapes] == [False, True] or [s.construction for s in c.sketch.shapes] == [True, False]
+    sk = Sketch([guide])
+    new = sk.mirror([0], (0, 5 * MM), (10 * MM, 5 * MM))
+    assert sk.shapes[new[0]].construction
+
+
+def test_store_keeps_construction_lines_per_group_and_follows_a_moved_group(tmp_path):
+    from dataclasses import replace
+
+    from qol_kicad.sketch import store
+
+    path = str(tmp_path / "board.qol-sketch.json")
+    real = rect()
+    guides = [replace(Line((0, 15 * MM), (40 * MM, 15 * MM)), construction=True), replace(Arc.circle((20 * MM, 15 * MM), 5 * MM), construction=True)]
+    assert store.split(real + guides) == (real, guides)
+    assert store.save(path, "g1", real + guides)
+    assert store.load(path, "g1", real) == guides
+    import os
+
+    assert os.stat(path).st_mode & 0o044  # readable by others who share the board, as any saved file
+    os.chmod(path, 0o640)
+    assert store.save(path, "g2", real + guides) and os.stat(path).st_mode & 0o777 == 0o640
+    assert os.listdir(tmp_path) == ["board.qol-sketch.json"]  # no temp file left behind
+    assert store.load(path, "other", real) == []
+    moved = [s.moved(10 * MM, -5 * MM) for s in real]
+    assert store.load(path, "g1", moved) == [s.moved(10 * MM, -5 * MM) for s in guides]
+    assert store.save(path, "g1", real)  # no construction lines left: the entry goes
+    assert store.load(path, "g1", real) == []
+    assert not store.save(None, "g1", real + guides)  # unsaved board
+    assert store.save(None, "g1", real)
+
+
+# -- snaps while drawing a line -----------------------------------------------
+def draw_to(c, start, to):
+    c.set_tool("line")
+    click(c, *start)
+    c.move((to[0] * MM, to[1] * MM))
+    return c.cursor, c.snap_kind
+
+
+def test_line_snaps_tangent_to_a_circle():
+    c = make([Arc.circle((50 * MM, 0), 10 * MM)])
+    c.tol = 1 * MM
+    import math
+
+    a, centre, r = (0.0, 30 * MM), (50 * MM, 0.0), 10 * MM
+    d = math.hypot(centre[0] - a[0], centre[1] - a[1])
+    base, phi = math.atan2(a[1] - centre[1], a[0] - centre[0]), math.acos(r / d)
+    t = (centre[0] + r * math.cos(base + phi), centre[1] + r * math.sin(base + phi))
+    p, kind = draw_to(c, (0, 30), (t[0] / MM + 0.4, t[1] / MM + 0.3))
+    assert kind == "tangent"
+    assert abs(p[0] - t[0]) < 1 and abs(p[1] - t[1]) < 1
+    # the line really is tangent: its distance to the centre is the radius
+    cross = abs((p[0] - a[0]) * (centre[1] - a[1]) - (p[1] - a[1]) * (centre[0] - a[0])) / math.hypot(p[0] - a[0], p[1] - a[1])
+    assert abs(cross - r) < 1
+    p, kind = draw_to(make([Arc.circle((50 * MM, 0), 10 * MM)]), (0, 30), (50, 10.2))
+    assert kind == "on edge"  # on the circle but nowhere near a tangent point
+
+
+def test_line_snaps_perpendicular_to_a_line_and_squares_off_the_one_it_leaves():
+    slanted = Line((0, 0), (40 * MM, 40 * MM))
+    c = make([slanted])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (30, 0), (15.3, 15.2))
+    assert kind == "perpendicular" and abs(p[0] - 15 * MM) < 1 and abs(p[1] - 15 * MM) < 1
+    c = make([slanted])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (20, 20), (30.5, 10.2))  # leaving the middle of the slanted line
+    assert kind == "perpendicular"
+    assert abs((p[0] - 20 * MM) + (p[1] - 20 * MM)) < 1  # direction (1, -1)
+
+
+def test_line_leaving_a_circle_snaps_along_its_tangent():
+    c = make([Arc.circle((0, 0), 10 * MM)])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (10, 0), (10.4, 25))
+    assert kind == "tangent" and abs(p[0] - 10 * MM) < 1
+
+
+def test_line_goes_horizontal_or_vertical_without_shift_and_lines_up_with_other_points():
+    c = make([Line((60 * MM, 50 * MM), (70 * MM, 80 * MM))])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (0, 0), (30, 0.6))
+    assert kind == "horizontal" and p == (30 * MM, 0.0)
+    p, kind = draw_to(make(), (0, 0), (30, 3))
+    assert kind == "" and p == (30 * MM, 3 * MM)
+    c = make([Line((60 * MM, 50 * MM), (70 * MM, 80 * MM))])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (0, 0), (0.5, 49.6))  # vertical, and level with the other line's start
+    assert kind == "vertical" and p == (0.0, 50 * MM)
+    assert c.guides == [((60 * MM, 50 * MM), (0.0, 50 * MM))]
+    c.set_tool("circle")
+    c.move((59.7 * MM, 20 * MM))  # a first click lines up too
+    assert c.snap_kind == "in line" and c.cursor == (60 * MM, 20 * MM)
+
+
+def test_point_snaps_still_win_over_inferred_ones():
+    c = make([Line((30 * MM, 0), (30 * MM, 40 * MM))])
+    c.tol = 1 * MM
+    p, kind = draw_to(c, (0, 0.5), (30.2, 0.3))
+    assert kind == "end" and p == (30 * MM, 0.0)
+
+
+def test_edits_of_construction_lines_stay_construction():
+    from dataclasses import replace
+
+    g = lambda s: replace(s, construction=True)  # noqa: E731
+    sk = Sketch([g(Arc.circle((0, 0), 10 * MM)), Line((-20 * MM, 0), (20 * MM, 0))])
+    assert sk.trim_at((0, -10 * MM), 0.5 * MM) and sk.shapes[0].construction and not sk.shapes[0].closed
+    sk = Sketch([g(Arc.circle((0, 0), 10 * MM)), g(Line((0, 20 * MM), (30 * MM, 20 * MM)))])
+    assert all(sk.shapes[i].construction for i in sk.offset([0], 2 * MM, (50 * MM, 0)))
+    assert all(sk.shapes[i].construction for i in sk.offset([1], 2 * MM, (0, 50 * MM)))
+    corner = [Line((0, 0), (30 * MM, 0)), Line((30 * MM, 0), (30 * MM, 30 * MM))]
+    for make in ("fillet_shapes", "chamfer_shapes"):
+        both = getattr(Sketch([g(s) for s in corner]), make)(0, 1, (10 * MM, 0), (30 * MM, 10 * MM), 3 * MM)
+        assert len(both) == 3 and all(s.construction for s in both)
+        mixed = getattr(Sketch([g(corner[0]), corner[1]]), make)(0, 1, (10 * MM, 0), (30 * MM, 10 * MM), 3 * MM)
+        assert sorted(s.construction for s in mixed) == [False, False, True]  # the new piece is a real edge
