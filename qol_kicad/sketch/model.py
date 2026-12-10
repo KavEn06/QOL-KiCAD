@@ -503,11 +503,19 @@ class Sketch:
                     if n1 is None or n2 is None:
                         continue
                     arc = Arc.from_center(c, t1, t2)
+                    turns = [arc]
+                    if abs(abs(arc.sweep) - math.pi) < 1e-6:
+                        turns.append(replace(arc, sweep=-arc.sweep))  # a half turn can go either way round
                     # the fillet must carry on from each edge, not double back along it
-                    if not n1.closed and _dot(_leaving(n1, 0 if dist(n1.start, t1) <= TOL else 1), _leaving(arc, 0)) > 0:
+                    turns = [
+                        f
+                        for f in turns
+                        if (n1.closed or _dot(_leaving(n1, 0 if dist(n1.start, t1) <= TOL else 1), _leaving(f, 0)) <= 0)
+                        and (n2.closed or _dot(_leaving(n2, 0 if dist(n2.start, t2) <= TOL else 1), _leaving(f, 1)) <= 0)
+                    ]
+                    if not turns:
                         continue
-                    if not n2.closed and _dot(_leaving(n2, 0 if dist(n2.start, t2) <= TOL else 1), _leaving(arc, 1)) > 0:
-                        continue
+                    arc = turns[0]
                     score = dist(c, pi) + dist(c, pj)
                     if best is None or score < best[0]:
                         best = (score, [n1, n2, arc])

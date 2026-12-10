@@ -269,3 +269,16 @@ def test_curved_fillets_never_double_back():
             made += 1
             _smooth_corner(out)
     assert made > 50
+
+
+def test_half_turn_fillet_works_whichever_edge_is_picked_first():
+    # a 2 mm fillet touches the line at (0, 10) and the arc at (4, 10), where they run side by side
+    line = Line((0, 0), (0, 20 * MM))
+    k = math.radians(127)
+    arc = Arc.from_3pt((14 * MM, 0), (4 * MM, 10 * MM), ((14 + 10 * math.cos(k)) * MM, (10 + 10 * math.sin(k)) * MM))
+    click = (2 * MM, 8 * MM)
+    for a, b in ((line, arc), (arc, line)):
+        out = Sketch([a, b])._fillet_curved(a, b, (0, 0), click, click, 2 * MM)
+        assert out is not None and abs(abs(out[-1].sweep) - math.pi) < 1e-6
+        assert out[-1].mid[1] < 10 * MM  # round the bottom, away from the kept parts
+        _smooth_corner(out)
