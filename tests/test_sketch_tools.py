@@ -242,7 +242,7 @@ def test_fillet_parallel_edges_is_refused_and_escape_drops_the_first_edge():
     c.set_tool("fillet")
     click(c, 20, 0)
     click(c, 20, 30)
-    assert len(c.sketch.shapes) == 4 and "parallel" in c.message
+    assert len(c.sketch.shapes) == 4 and "never meet" in c.message
     click(c, 20, 0)
     c.escape()
     assert c.tool == "fillet" and not c.selection
@@ -266,7 +266,7 @@ def test_shortcut_presets():
         assert len(set(keys.values())) == len(keys)  # no key used twice
 
 
-def test_fillet_second_click_on_the_first_edge_or_an_arc_edits_nothing():
+def test_fillet_second_click_on_the_first_edge_edits_nothing():
     shapes = rect() + [Line((0, 2 * MM), (30 * MM, 2 * MM)), Arc.from_3pt((5 * MM, 10 * MM), (15 * MM, 10 * MM), (10 * MM, 5 * MM))]
     c = make(shapes)
     c.tol = 3 * MM
@@ -274,9 +274,6 @@ def test_fillet_second_click_on_the_first_edge_or_an_arc_edits_nothing():
     click(c, 20, 0)
     click(c, 20, 0.5)  # still nearest the first edge, another line is within reach
     assert len(c.sketch.shapes) == 6 and not c.selection
-    click(c, 20, 0)
-    click(c, 10, 5.5)  # an arc
-    assert len(c.sketch.shapes) == 6
 
 
 def test_deleting_the_first_fillet_edge_drops_the_pick():
@@ -439,3 +436,13 @@ def test_edits_of_construction_lines_stay_construction():
         assert len(both) == 3 and all(s.construction for s in both)
         mixed = getattr(Sketch([g(corner[0]), corner[1]]), make)(0, 1, (10 * MM, 0), (30 * MM, 10 * MM), 3 * MM)
         assert sorted(s.construction for s in mixed) == [False, False, True]  # the new piece is a real edge
+
+
+def test_fillet_by_clicking_a_line_and_then_an_arc():
+    shapes = [Line((0, 0), (20 * MM, 0)), Arc.from_3pt((20 * MM, 0), (23 * MM, 7 * MM), (30 * MM, 10 * MM))]
+    c = make(shapes)
+    c.set_tool("fillet")
+    c.values["fillet"] = 2.0
+    click(c, 10, 0)
+    click(c, 23, 7)
+    assert len(c.sketch.shapes) == 3 and abs(c.sketch.shapes[-1].r - 2 * MM) < 10

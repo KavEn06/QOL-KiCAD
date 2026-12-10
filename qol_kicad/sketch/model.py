@@ -395,7 +395,7 @@ class Sketch:
             return None
         at = end_of(self.shapes[hit[0]], hit[1])
         idx = sorted({i for i, _ in self.joined(at)})
-        if len(idx) != 2 or not all(isinstance(self.shapes[i], Line) for i in idx):
+        if len(idx) != 2:
             return None
         return idx[0], idx[1]
 
@@ -406,8 +406,10 @@ class Sketch:
 
         With ``corner`` (where the two already join) that point is used as the crossing.
         """
-        if i == j or not all(0 <= k < len(self.shapes) and isinstance(self.shapes[k], Line) for k in (i, j)):
+        if i == j or not all(0 <= k < len(self.shapes) for k in (i, j)):
             return None
+        if not all(isinstance(self.shapes[k], Line) for k in (i, j)):
+            return self._meeting_curved(i, j, pi, pj, corner)
         (a, b), (c, d) = (self.shapes[i].a, self.shapes[i].b), (self.shapes[j].a, self.shapes[j].b)
         den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
         if abs(den) <= 1e-9 * dist(a, b) * dist(c, d):
@@ -427,34 +429,117 @@ class Sketch:
             out.append(with_end(s, end, x))
         return out[0], out[1], x
 
+    def _meeting_curved(
+        self, i: int, j: int, pi: Point, pj: Point, corner: Optional[Point]
+    ) -> Optional[Tuple[Shape, Shape, Point]]:
+        """``_meeting`` when an arc or circle is involved. A full circle is left whole."""
+        si, sj = self.shapes[i], self.shapes[j]
+        if corner is not None:
+            x = corner
+        else:
+            found = intersections(carrier(si), carrier(sj), TOL)
+            if not found:
+                return None
+            x = min(found, key=lambda q: dist(q, pi) + dist(q, pj))
+        out = []
+        for s, click in ((si, pi), (sj, pj)):
+            if s.closed:
+                out.append(s)
+                continue
+            t = param_of(s, x, TOL)
+            inside = t is not None and dist(s.start, x) > TOL and dist(s.end, x) > TOL
+            if corner is None and inside:
+                # the edges cross inside this one: keep the side that was clicked
+                tc = param_of(s, nearest_on(s, click), TOL)
+                end = 0 if tc is not None and tc > t else 1
+            else:
+                end = 0 if dist(s.start, x) < dist(s.end, x) else 1
+            cut = on_carrier(s, end, x)
+            if dist(end_of(cut, end), x) > TOL:
+                return None
+            out.append(cut)
+        return out[0], out[1], x
+
+    @staticmethod
+    def _fillet_curved(s1: Shape, s2: Shape, x: Point, pi: Point, pj: Point, radius: float) -> Optional[List[Shape]]:
+        """Round the corner at ``x`` between two shapes that end there, at least one of them curved."""
+
+        def offsets(s: Shape) -> List[Shape]:
+            if isinstance(s, Line):
+                c = carrier(s)
+                nx, ny = -(s.b[1] - s.a[1]) / s.length * radius, (s.b[0] - s.a[0]) / s.length * radius
+                return [c.moved(nx, ny), c.moved(-nx, -ny)]
+            return [Arc.circle(s.c, r) for r in (s.r + radius, s.r - radius) if r > TOL]
+
+        def touch(s: Shape, c: Point) -> Optional[Point]:
+            """Where a circle of ``radius`` around ``c`` touches the shape's line or circle."""
+            if isinstance(s, Line):
+                t = ((c[0] - s.a[0]) * (s.b[0] - s.a[0]) + (c[1] - s.a[1]) * (s.b[1] - s.a[1])) / s.length**2
+                return s.point_at(t)
+            d = dist(s.c, c)
+            return None if d <= TOL else (s.c[0] + (c[0] - s.c[0]) * s.r / d, s.c[1] + (c[1] - s.c[1]) * s.r / d)
+
+        def shorten(s: Shape, t: Point) -> Optional[Shape]:
+            """``s`` with its end at the corner pulled back to ``t``; None if ``t`` is not on it."""
+            if s.closed:
+                return s
+            k = param_of(s, t, TOL)
+            if k is None:
+                return None
+            end = 0 if dist(s.start, x) < dist(s.end, x) else 1
+            new = s.sub(k, 1.0) if end == 0 else s.sub(0.0, k)
+            return new if new.length > TOL else None
+
+        if any(isinstance(s, Line) and s.length <= TOL for s in (s1, s2)):
+            return None
+        best = None
+        for o1 in offsets(s1):
+            for o2 in offsets(s2):
+                for c in intersections(o1, o2, TOL):
+                    t1, t2 = touch(s1, c), touch(s2, c)
+                    if t1 is None or t2 is None or dist(t1, t2) <= TOL:
+                        continue
+                    n1, n2 = shorten(s1, t1), shorten(s2, t2)
+                    if n1 is None or n2 is None:
+                        continue
+                    score = dist(c, pi) + dist(c, pj)
+                    if best is None or score < best[0]:
+                        best = (score, [n1, n2, Arc.from_center(c, t1, t2)])
+        return best[1] if best else None
+
     def fillet_shapes(
         self, i: int, j: int, pi: Point, pj: Point, radius: float, corner: Optional[Point] = None
     ) -> Optional[List[Shape]]:
-        """What lines ``i`` and ``j`` become when the corner between them is rounded, or None."""
+        """What edges ``i`` and ``j`` become when the corner between them is rounded, or None."""
         met = self._meeting(i, j, pi, pj, corner)
         if met is None or radius <= 0:
             return None
+        if not all(isinstance(s, Line) for s in met[:2]):
+            out = self._fillet_curved(met[0], met[1], met[2], pi, pj, radius)
+            return _as_guides(out, met[:2]) if out else None
         out, done, _ = fillet_all([met[0], met[1]], radius, TOL)
         return _as_guides(out, met[:2]) if done else None
 
     def chamfer_shapes(
         self, i: int, j: int, pi: Point, pj: Point, size: float, corner: Optional[Point] = None
     ) -> Optional[List[Shape]]:
-        """What lines ``i`` and ``j`` become when the corner between them is cut ``size`` back, or None."""
+        """What edges ``i`` and ``j`` become when the corner between them is cut ``size`` back, or None.
+
+        On an arc ``size`` is measured along the arc. A full circle has no corner to cut.
+        """
         met = self._meeting(i, j, pi, pj, corner)
         if met is None or size <= 0:
             return None
         at = met[2]
         new, tips = [], []
         for s in met[:2]:
-            if s.length <= size + TOL:
+            if s.closed or s.length <= size + TOL:
                 return None
             end = 0 if dist(s.start, at) <= TOL else 1
-            far = end_of(s, 1 - end)
             t = size / s.length
-            tip = (at[0] + (far[0] - at[0]) * t, at[1] + (far[1] - at[1]) * t)
-            new.append(with_end(s, end, tip))
-            tips.append(tip)
+            cut = s.sub(t, 1.0) if end == 0 else s.sub(0.0, 1.0 - t)
+            new.append(cut)
+            tips.append(end_of(cut, end))
         return _as_guides(new + [Line(tips[0], tips[1])], met[:2])
 
     def corner_shapes(
@@ -468,7 +553,7 @@ class Sketch:
         self.shapes.extend(shapes)
 
     def corner_pair(self, p: Point, tol: float) -> Optional[Tuple[int, int, Point]]:
-        """The two straight lines that meet at the corner near ``p``, and the corner point."""
+        """The two edges that meet at the corner near ``p``, and the corner point."""
         pair = self._corner(p, tol)
         if pair is None:
             return None
@@ -476,7 +561,7 @@ class Sketch:
         return pair[0], pair[1], end_of(self.shapes[hit[0]], hit[1])
 
     def fillet_at(self, p: Point, radius: float, tol: float) -> bool:
-        """Round the corner nearest ``p`` where two straight lines meet."""
+        """Round the corner nearest ``p`` where two edges meet."""
         return self._corner_at("fillet", p, radius, tol)
 
     def chamfer_at(self, p: Point, size: float, tol: float) -> bool:
