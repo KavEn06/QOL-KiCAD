@@ -37,6 +37,10 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
 
+To change a sketch later, click the group once in the PCB editor. A small **Edit sketch** button appears next to the pointer; press it, or press the Sketch toolbar button as before. The floating button comes from a background helper that starts the first time any QOL-KiCAD toolbar button is used after KiCad starts, and stops with KiCad.
+
+Fillet and chamfer work between any two edges: lines, arcs and circles. Click the corner, or click the two edges. A chamfer distance on an arc is measured along the arc. A full circle is left whole by a fillet and cannot be chamfered. Splines and ellipses from a DXF arrive as many short straight pieces, so a fillet there rounds the joint between two of those pieces.
+
 The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Inspect, Insert, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
 
 Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
