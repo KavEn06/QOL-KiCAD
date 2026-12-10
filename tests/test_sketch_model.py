@@ -233,3 +233,11 @@ def test_chamfer_between_a_line_and_an_arc():
 def test_chamfer_is_refused_on_a_full_circle():
     sk = Sketch([Arc.circle((0, 0), 10 * MM), Line((0, 0), (30 * MM, 0))])
     assert sk.chamfer_shapes(0, 1, (7 * MM, 7 * MM), (20 * MM, 0), 2 * MM) is None
+
+
+def test_edit_button_only_reacts_to_sketch_groups():
+    pytest.importorskip("kipy")
+    from qol_kicad.edit_button import is_sketch_name
+
+    assert is_sketch_name("QOL sketch: outline")
+    assert not is_sketch_name("Some other group") and not is_sketch_name("") and not is_sketch_name(None)

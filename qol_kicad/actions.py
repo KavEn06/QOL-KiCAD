@@ -396,10 +396,29 @@ ACTIONS: Dict[str, Callable] = {
 }
 
 
+def _edit_button_flag(kicad) -> str:
+    return os.path.join(os.path.dirname(_settings_file(kicad)), "edit_button.running")
+
+
+def run_edit_button() -> None:
+    """Entry point of the background process that shows the floating Edit sketch button."""
+    from . import edit_button
+
+    kicad, board = connect()
+    if kicad.get_version().major >= 10:
+        edit_button.watch(board, _edit_button_flag(kicad))
+
+
 def run(name: str) -> None:
     """Entry point used by the toolbar buttons."""
     try:
         kicad, board = connect()
+        try:
+            from . import edit_button
+
+            edit_button.ensure_running(_edit_button_flag(kicad))
+        except Exception:
+            pass  # the floating button is a convenience; the action itself still runs
         message = ACTIONS[name](kicad, board)
         if message:
             ui.info(message)
