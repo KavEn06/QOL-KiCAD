@@ -241,3 +241,31 @@ def test_edit_button_only_reacts_to_sketch_groups():
 
     assert is_sketch_name("QOL sketch: outline")
     assert not is_sketch_name("Some other group") and not is_sketch_name("") and not is_sketch_name(None)
+
+
+def test_curved_fillets_never_double_back():
+    import random
+
+    rnd = random.Random(7)
+    made = 0
+    for _ in range(400):
+        at = (0.0, 0.0)
+
+        def edge():
+            far = (rnd.uniform(-30, 30) * MM, rnd.uniform(-30, 30) * MM)
+            if rnd.random() < 0.4:
+                return Line(at, far)
+            mid = (far[0] / 2 + rnd.uniform(-8, 8) * MM, far[1] / 2 + rnd.uniform(-8, 8) * MM)
+            return Arc.from_3pt(at, mid, far)
+
+        try:
+            a, b = edge(), edge()
+        except Exception:
+            continue
+        if isinstance(a, Line) and isinstance(b, Line):
+            continue
+        out = Sketch([a, b]).fillet_shapes(0, 1, at, at, rnd.uniform(0.5, 6) * MM, at)
+        if out is not None:
+            made += 1
+            _smooth_corner(out)
+    assert made > 50

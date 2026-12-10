@@ -502,9 +502,15 @@ class Sketch:
                     n1, n2 = shorten(s1, t1), shorten(s2, t2)
                     if n1 is None or n2 is None:
                         continue
+                    arc = Arc.from_center(c, t1, t2)
+                    # the fillet must carry on from each edge, not double back along it
+                    if not n1.closed and _dot(_leaving(n1, 0 if dist(n1.start, t1) <= TOL else 1), _leaving(arc, 0)) > 0:
+                        continue
+                    if not n2.closed and _dot(_leaving(n2, 0 if dist(n2.start, t2) <= TOL else 1), _leaving(arc, 1)) > 0:
+                        continue
                     score = dist(c, pi) + dist(c, pj)
                     if best is None or score < best[0]:
-                        best = (score, [n1, n2, Arc.from_center(c, t1, t2)])
+                        best = (score, [n1, n2, arc])
         return best[1] if best else None
 
     def fillet_shapes(
@@ -680,6 +686,21 @@ def _left_of(s: Shape, q: Point, p: Point) -> bool:
         return (s.b[0] - s.a[0]) * (p[1] - s.a[1]) - (s.b[1] - s.a[1]) * (p[0] - s.a[0]) > 0
     inside = dist(p, s.c) < s.r
     return inside if s.sweep > 0 else not inside
+
+
+def _dot(u: Point, v: Point) -> float:
+    return u[0] * v[0] + u[1] * v[1]
+
+
+def _leaving(s: Shape, end: int) -> Point:
+    """Unit direction pointing away from ``s`` past its start (0) or its end (1)."""
+    if isinstance(s, Line):
+        d = ((s.b[0] - s.a[0]) / s.length, (s.b[1] - s.a[1]) / s.length)
+    else:
+        a = s.a0 + s.sweep * end
+        k = 1.0 if s.sweep > 0 else -1.0
+        d = (-math.sin(a) * k, math.cos(a) * k)
+    return d if end else (-d[0], -d[1])
 
 
 def _as_guides(shapes: Sequence[Shape], sources: Sequence[Shape]) -> List[Shape]:
