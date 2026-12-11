@@ -404,7 +404,9 @@ class Sketch:
         inner = [t for t in cuts if eps < t < 1 - eps]
         before = max((t for t in inner if t <= u + eps), default=None)  # a crossing under the click counts
         after = min((t for t in inner if t >= u - eps), default=None)
-        at = sorted({t for t in (before, after) if t is not None}) or [u]
+        if before is not None and after is not None and abs(after - before) <= 2 * eps:
+            after = None  # one crossing under the click, found twice with rounding noise
+        at = sorted(t for t in (before, after) if t is not None) or [u]
         at = [t for t in at if eps < t < 1 - eps]
         if not at:
             return False
