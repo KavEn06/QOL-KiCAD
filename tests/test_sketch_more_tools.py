@@ -263,3 +263,34 @@ def test_every_tool_has_a_handler_and_new_keys_do_not_clash():
         assert len(set(keys.values())) == len(keys), preset
     assert tool_for_key("Fusion", "M") == "move" and tool_for_key("Fusion", "I") == "measure"
     assert tool_for_key("QOL", "M") == "mirror"
+
+
+def test_break_at_a_crossing_under_the_click_splits_there():
+    sk = Sketch([Line((10 * MM, -5 * MM), (10 * MM, 5 * MM)), Line((20 * MM, -5 * MM), (20 * MM, 5 * MM)), Line((0, 0), (30 * MM, 0))])
+    assert sk.break_at((10 * MM, 0), 0.5 * MM)
+    ends = sorted(round(s.b[0] / MM) for s in sk.shapes if abs(s.a[1]) < 1 and abs(s.b[1]) < 1)
+    assert ends == [10, 30]
+
+
+def test_collinear_turns_a_line_at_a_right_angle():
+    sk = Sketch([Line((0, 0), (20 * MM, 0)), Line((30 * MM, -4 * MM), (30 * MM, 4 * MM))])
+    assert sk.make_collinear(0, 1)
+    s = sk.shapes[1]
+    assert abs(s.a[1]) < 1 and abs(s.b[1]) < 1 and abs(s.length - 8 * MM) < 1
+
+
+def test_parallel_leaves_the_matched_edge_alone_when_joined():
+    ref = Line((0, 0), (20 * MM, 0))
+    sk = Sketch([ref, Line((20 * MM, 0), (30 * MM, 10 * MM))])
+    assert sk.make_parallel(0, 1, (20 * MM, 0), square=True)
+    assert sk.shapes[0] == ref
+    assert abs(sk.shapes[1].b[0] - 20 * MM) < 1
+
+
+def test_scale_that_would_lose_an_edge_is_refused():
+    c = Controller(Sketch([Line((0, 0), (1 * MM, 0))]))
+    c.selection = {0}
+    c.set_tool("scale")
+    c.values["scale"] = 1e-9
+    c.press((0, 0))
+    assert len(c.sketch.shapes) == 1 and c.sketch.shapes[0].length == 1 * MM
