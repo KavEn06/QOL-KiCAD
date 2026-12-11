@@ -294,3 +294,16 @@ def test_scale_that_would_lose_an_edge_is_refused():
     c.values["scale"] = 1e-9
     c.press((0, 0))
     assert len(c.sketch.shapes) == 1 and c.sketch.shapes[0].length == 1 * MM
+
+
+def test_break_where_three_edges_cross_leaves_no_sliver():
+    a = math.radians(37)
+    d = (math.cos(a) * 9 * MM, math.sin(a) * 9 * MM)
+    c = (10 * MM, 0)
+    sk = Sketch([
+        Line((c[0], -5 * MM), (c[0], 5 * MM)),
+        Line((c[0] - d[0], -d[1]), (c[0] + d[0], d[1])),
+        Line((0, 0), (30 * MM, 0)),
+    ])  # fmt: skip
+    assert sk.break_at(c, 0.5 * MM)
+    assert len(sk.shapes) == 4 and all(s.length > 1000 for s in sk.shapes)
