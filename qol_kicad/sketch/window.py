@@ -520,7 +520,18 @@ def describe(s: Shape) -> str:
 
 def open_ends(shapes: Sequence[Shape]) -> int:
     ends = [p for s in shapes if not s.closed for p in (s.start, s.end)]
-    return sum(1 for p in ends if sum(1 for q in ends if dist(p, q) <= TOL) != 2)
+    cell = 4 * TOL
+    cells: dict = {}
+    for p in ends:
+        cells.setdefault((round(p[0] / cell), round(p[1] / cell)), []).append(p)
+
+    def near(p: Point) -> int:
+        cx, cy = round(p[0] / cell), round(p[1] / cell)
+        return sum(
+            1 for i in (-1, 0, 1) for j in (-1, 0, 1) for q in cells.get((cx + i, cy + j), ()) if dist(p, q) <= TOL
+        )
+
+    return sum(1 for p in ends if near(p) != 2)
 
 
 class SketchFrame(wx.Frame):
