@@ -58,6 +58,138 @@ def hairline(parent, colours: dict, vertical: bool = False) -> wx.Window:
     return line
 
 
+class Flat(wx.Window):
+    """Base of the panel's own controls: a thin border that turns orange with keyboard focus."""
+
+    def __init__(self, parent, colours: dict):
+        super().__init__(parent, style=wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
+        self.colours, self.hover = colours, False
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.SetFont(parent.GetFont().Smaller())
+        self.Bind(wx.EVT_PAINT, self.on_paint)
+        self.Bind(wx.EVT_LEFT_DOWN, lambda e: (self.SetFocus(), self.press()))
+        self.Bind(wx.EVT_ENTER_WINDOW, lambda e: self._hover(True))
+        self.Bind(wx.EVT_LEAVE_WINDOW, lambda e: self._hover(False))
+        self.Bind(wx.EVT_SET_FOCUS, lambda e: self.Refresh())
+        self.Bind(wx.EVT_KILL_FOCUS, lambda e: self.Refresh())
+        self.Bind(wx.EVT_KEY_DOWN, self.on_key)
+
+    def _hover(self, on: bool) -> None:
+        self.hover = on
+        self.Refresh()
+
+    def on_key(self, event) -> None:
+        if event.GetKeyCode() in (wx.WXK_SPACE, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER, wx.WXK_DOWN):
+            self.press()
+        else:
+            event.Skip()
+
+    def context(self):
+        dc = wx.AutoBufferedPaintDC(self)
+        dc.SetBackground(wx.Brush(self.GetParent().GetBackgroundColour()))
+        dc.Clear()
+        return wx.GraphicsContext.Create(dc)
+
+    def box(self, gc, x: float, y: float, w: float, h: float, fill=None) -> None:
+        edge = ORANGE if self.HasFocus() else self.colours["muted" if self.hover else "line"]
+        gc.SetPen(wx.Pen(edge, 1))
+        gc.SetBrush(wx.Brush(fill or self.colours["bar"]))
+        gc.DrawRoundedRectangle(x + 0.5, y + 0.5, w - 1, h - 1, 3)
+
+
+class FlatChoice(Flat):
+    """A drop-down list; stands in for ``wx.Choice`` and sends the same event."""
+
+    def __init__(self, parent, colours: dict, choices: Sequence[str]):
+        super().__init__(parent, colours)
+        self.choices, self.selection = list(choices), 0
+        self.SetMinSize((-1, 24))
+
+    def GetSelection(self) -> int:
+        return self.selection
+
+    def SetSelection(self, index: int) -> None:
+        self.selection = index
+        self.Refresh()
+
+    def GetStringSelection(self) -> str:
+        return self.choices[self.selection]
+
+    def SetStringSelection(self, text: str) -> None:
+        self.SetSelection(self.choices.index(text))
+
+    def press(self) -> None:
+        menu, chosen = wx.Menu(), []
+        for i, text in enumerate(self.choices):
+            item = menu.AppendCheckItem(wx.ID_ANY, text)
+            item.Check(i == self.selection)
+            self.Bind(wx.EVT_MENU, lambda e, i=i: chosen.append(i), item)
+        self.PopupMenu(menu, (0, self.GetClientSize()[1]))
+        menu.Destroy()
+        if chosen and chosen[0] != self.selection:
+            self.SetSelection(chosen[0])
+            event = wx.CommandEvent(wx.wxEVT_CHOICE, self.GetId())
+            event.SetEventObject(self)
+            event.SetInt(self.selection)
+            self.GetEventHandler().ProcessEvent(event)
+
+    def on_paint(self, event) -> None:
+        gc = self.context()
+        w, h = self.GetClientSize()
+        self.box(gc, 0, 0, w, h)
+        gc.SetFont(self.GetFont(), self.colours["text"])
+        text = self.GetStringSelection()
+        gc.Clip(0, 0, w - 20, h)
+        gc.DrawText(text, 7, (h - gc.GetTextExtent(text)[1]) / 2)
+        gc.ResetClip()
+        gc.SetPen(wx.Pen(self.colours["text" if self.hover else "muted"], 1.5))
+        gc.StrokeLines([(w - 16, h / 2 - 2), (w - 12, h / 2 + 2), (w - 8, h / 2 - 2)])
+
+
+class FlatCheck(Flat):
+    """A tick box with its label; stands in for ``wx.CheckBox`` and sends the same event."""
+
+    def __init__(self, parent, colours: dict, label: str):
+        super().__init__(parent, colours)
+        self.label, self.value = label, False
+        self.SetMinSize((-1, 20))
+
+    def SetValue(self, value: bool) -> None:
+        if value != self.value:
+            self.value = value
+            self.Refresh()
+
+    def SetLabel(self, label: str) -> None:
+        self.label = label
+        self.Refresh()
+
+    def press(self) -> None:
+        self.SetValue(not self.value)
+        event = wx.CommandEvent(wx.wxEVT_CHECKBOX, self.GetId())
+        event.SetEventObject(self)
+        event.SetInt(int(self.value))
+        self.GetEventHandler().ProcessEvent(event)
+
+    def on_key(self, event) -> None:
+        if event.GetKeyCode() == wx.WXK_DOWN:
+            event.Skip()
+        else:
+            super().on_key(event)
+
+    def on_paint(self, event) -> None:
+        gc = self.context()
+        h = self.GetClientSize()[1]
+        y = (h - 14) / 2
+        self.box(gc, 0, y, 14, 14, ORANGE if self.value else None)
+        if self.value:
+            gc.SetPen(wx.Pen(ORANGE, 1))
+            gc.DrawRoundedRectangle(0.5, y + 0.5, 13, 13, 3)
+            gc.SetPen(wx.Pen(wx.WHITE, 1.8))
+            gc.StrokeLines([(3.5, y + 7.5), (6, y + 10), (10.5, y + 4)])
+        gc.SetFont(self.GetFont(), self.colours["text"])
+        gc.DrawText(self.label, 22, (h - gc.GetTextExtent(self.label)[1]) / 2)
+
+
 ICONS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons", "sketch")
 
 # Toolbar buttons in groups. Tools come from TOOLS; the rest are ACTIONS.
@@ -623,29 +755,44 @@ class SketchFrame(wx.Frame):
             line.Add(text, 0, wx.ALIGN_CENTER_VERTICAL)
             line.AddStretchSpacer()
             line.Add(control, 0, wx.ALIGN_CENTER_VERTICAL)
-            control.SetMinSize((15 * GRID8, -1))
+            control.SetMinSize((15 * GRID8, control.GetMinSize()[1]))
             rows.Add(line, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, pad + 4)
             rows.AddSpacer(pad)
 
         section("Group")
-        self.name = wx.TextCtrl(palette, value=name or "outline")
-        row("Name", self.name)
-        self.layer = wx.Choice(palette, choices=list(layers))
+        field = wx.Panel(palette, style=wx.BORDER_NONE)  # a thin border around a bare text box
+        field.SetBackgroundColour(colours["line"])
+        self.name = wx.TextCtrl(field, value=name or "outline", style=wx.BORDER_NONE)
+        self.name.SetFont(small)
+        self.name.SetBackgroundColour(colours["bar"])
+        self.name.SetForegroundColour(colours["text"])
+        inner = wx.BoxSizer(wx.VERTICAL)
+        back = wx.Panel(field)
+        back.SetBackgroundColour(colours["bar"])
+        self.name.Reparent(back)
+        centre = wx.BoxSizer(wx.VERTICAL)
+        centre.AddStretchSpacer()
+        centre.Add(self.name, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
+        centre.AddStretchSpacer()
+        back.SetSizer(centre)
+        inner.Add(back, 1, wx.EXPAND | wx.ALL, 1)
+        field.SetSizer(inner)
+        field.SetMinSize((-1, 24))
+        row("Name", field)
+        self.layer = FlatChoice(palette, colours, layers)
         self.layer.SetSelection(layer_index)
         row("Layer", self.layer)
         section("Sketch")
-        self.grid = wx.Choice(palette, choices=GRIDS)
+        self.grid = FlatChoice(palette, colours, GRIDS)
         self.grid.SetSelection(GRIDS.index("1"))
         self.grid.Bind(wx.EVT_CHOICE, self.on_grid)
         row("Grid (mm)", self.grid)
-        self.construction = wx.CheckBox(palette, label="Construction")
-        self.construction.SetFont(small)
-        self.construction.SetForegroundColour(colours["text"])
+        self.construction = FlatCheck(palette, colours, "Construction")
         self.construction.Bind(wx.EVT_CHECKBOX, lambda e: (self.c.toggle_construction(), self.canvas.SetFocus(), self.refresh()))
-        rows.Add(self.construction, 0, wx.LEFT | wx.RIGHT, pad + 4)
+        rows.Add(self.construction, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, pad + 4)
         rows.AddSpacer(pad)
         section("Keys")
-        self.shortcuts = wx.Choice(palette, choices=list(SHORTCUT_PRESETS))
+        self.shortcuts = FlatChoice(palette, colours, list(SHORTCUT_PRESETS))
         self.shortcuts.SetStringSelection(shortcuts if shortcuts in SHORTCUT_PRESETS else "QOL")
         self.shortcuts.SetToolTip("Keys that pick a sketch tool, laid out like this CAD program")
         self.shortcuts.Bind(wx.EVT_CHOICE, self.on_shortcuts)
