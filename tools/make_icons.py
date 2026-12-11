@@ -220,6 +220,165 @@ def s_fit(d):
     d.rectangle([(32, 34), (64, 62)], outline=FG, width=6)
 
 
+def s_midline(d):
+    d.line([(14, 78), (82, 18)], fill=FG, width=W)
+    dot(d, (48, 48), r=8)
+
+
+def s_rect3(d):
+    d.polygon([(10, 52), (52, 14), (86, 50), (44, 88)], outline=FG, width=W)
+    dot(d, (10, 52))
+    dot(d, (52, 14))
+    dot(d, (86, 50))
+
+
+def s_rectc(d):
+    d.rectangle([(12, 22), (84, 74)], outline=FG, width=W)
+    dot(d, (48, 48))
+    dot(d, (84, 74))
+
+
+def s_circle2(d):
+    d.ellipse([(12, 12), (84, 84)], outline=FG, width=W)
+    dashed(d, (24, 72), (72, 24), HELP, 5, 8, 6)
+    dot(d, (23, 73))
+    dot(d, (73, 23))
+
+
+def s_circle3(d):
+    d.ellipse([(12, 12), (84, 84)], outline=FG, width=W)
+    dot(d, (48, 12))
+    dot(d, (17, 66))
+    dot(d, (79, 66))
+
+
+def s_arcc(d):
+    d.arc([(-40, 20), (80, 140)], 270, 360, fill=FG, width=W)
+    dashed(d, (20, 80), (20, 24), HELP, 5, 8, 6)
+    dashed(d, (20, 80), (76, 80), HELP, 5, 8, 6)
+    dot(d, (20, 80))
+    dot(d, (20, 20))
+    dot(d, (80, 80))
+
+
+def _ngon(n, r, turn=0.0, c=(48, 48)):
+    import math
+
+    return [(c[0] + r * math.cos(turn + 6.28318 * k / n), c[1] + r * math.sin(turn + 6.28318 * k / n)) for k in range(n)]
+
+
+def s_polygon(d):
+    d.ellipse([(18, 18), (78, 78)], outline=HELP, width=5)
+    d.polygon(_ngon(6, 35), outline=FG, width=W)
+    dot(d, (48, 48))
+
+
+def s_polygon_in(d):
+    d.ellipse([(10, 10), (86, 86)], outline=HELP, width=5)
+    d.polygon(_ngon(6, 38), outline=FG, width=W)
+    dot(d, (86, 48))
+
+
+def s_slot(d):
+    d.rounded_rectangle([(8, 30), (88, 66)], radius=18, outline=FG, width=W)
+    dot(d, (26, 48))
+    dot(d, (70, 48))
+
+
+def s_slot_overall(d):
+    d.rounded_rectangle([(8, 30), (88, 66)], radius=18, outline=FG, width=W)
+    dot(d, (8, 48))
+    dot(d, (88, 48))
+
+
+def s_ellipse(d):
+    d.ellipse([(8, 24), (88, 72)], outline=FG, width=W)
+    dot(d, (48, 48))
+
+
+def s_pattern_circular(d):
+    for x, y in _ngon(6, 34, 0.52):
+        d.ellipse([(x - 9, y - 9), (x + 9, y + 9)], outline=ORANGE if y < 20 else FG, width=6)
+    dot(d, (48, 48), FG, 4)
+
+
+def s_pattern_rect(d):
+    for k, (x, y) in enumerate([(12, 14), (58, 14), (12, 58), (58, 58)]):
+        d.rectangle([(x, y), (x + 26, y + 26)], outline=ORANGE if k == 0 else FG, width=6)
+
+
+def s_break(d):
+    d.line([(8, 48), (38, 48)], fill=FG, width=W)
+    d.line([(58, 48), (88, 48)], fill=FG, width=W)
+    d.line([(38, 30), (38, 66)], fill=ORANGE, width=6)
+    d.line([(58, 30), (58, 66)], fill=ORANGE, width=6)
+
+
+def s_scale(d):
+    d.rectangle([(10, 50), (46, 86)], outline=FG, width=W)
+    d.rectangle([(10, 10), (86, 86)], outline=ORANGE, width=6)
+    dot(d, (10, 86))
+
+
+def s_move(d):
+    d.line([(48, 12), (48, 84)], fill=FG, width=W)
+    d.line([(12, 48), (84, 48)], fill=FG, width=W)
+    for tip, a, b in (((48, 4), (36, 20), (60, 20)), ((48, 92), (36, 76), (60, 76)), ((4, 48), (20, 36), (20, 60)), ((92, 48), (76, 36), (76, 60))):
+        d.polygon([tip, a, b], fill=FG)
+
+
+def s_copy(d):
+    d.rectangle([(10, 10), (60, 60)], outline=FG, width=W)
+    d.rectangle([(36, 36), (86, 86)], outline=ORANGE, width=W)
+
+
+def s_rotate(d):
+    d.arc([(14, 14), (82, 82)], 150, 20, fill=FG, width=W)
+    d.polygon([(90, 66), (68, 62), (86, 42)], fill=FG)
+    dot(d, (48, 48))
+
+
+def s_horizontal(d):
+    d.line([(10, 80), (86, 80)], fill=ORANGE, width=W)
+    d.line([(18, 80), (18, 10)], fill=ORANGE, width=W)
+    for x in range(34, 90, 14):
+        d.line([(x, 92), (x - 10, 82)], fill=HELP, width=4)
+
+
+def s_parallel(d):
+    d.line([(10, 70), (60, 14)], fill=FG, width=W)
+    d.line([(36, 84), (86, 28)], fill=ORANGE, width=W)
+
+
+def s_perpendicular(d):
+    d.line([(10, 84), (86, 84)], fill=FG, width=W)
+    d.line([(48, 84), (48, 10)], fill=ORANGE, width=W)
+    d.line([(48, 66), (66, 66), (66, 84)], fill=HELP, width=4)
+
+
+def s_equal(d):
+    d.line([(14, 34), (82, 34)], fill=ORANGE, width=10)
+    d.line([(14, 62), (82, 62)], fill=FG, width=10)
+
+
+def s_collinear(d):
+    d.line([(8, 84), (38, 54)], fill=FG, width=W)
+    dashed(d, (42, 50), (56, 36), HELP, 5, 6, 5)
+    d.line([(60, 32), (88, 4)], fill=ORANGE, width=W)
+
+
+def s_concentric(d):
+    d.ellipse([(10, 10), (86, 86)], outline=FG, width=W)
+    d.ellipse([(30, 30), (66, 66)], outline=ORANGE, width=W)
+
+
+def s_measure(d):
+    d.polygon([(8, 62), (62, 8), (88, 34), (34, 88)], outline=FG, width=6)
+    for k in range(1, 5):
+        x, y = 8 + 54 * k / 5, 62 - 54 * k / 5
+        d.line([(x, y), (x + 9, y + 9)], fill=ORANGE, width=5)
+
+
 os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)
 for suffix, fg in (("", (62, 66, 74)), ("_dark", (226, 228, 232))):
     FG, HELP = fg + (255,), fg + (120,)

@@ -36,12 +36,24 @@ To edit a group later, select it in the PCB editor and press Sketch. Its lines, 
 | Fillet, Chamfer | Type the size in the Value box, then click the two lines of the corner, one after the other. A preview shows before the second click. Lines that do not touch yet are lengthened to meet; on lines that cross, the side you click is kept. Clicking the corner point itself also works. |
 | Offset, Mirror | Select edges first. Offset: type the distance and click the side. Mirror: click two points of the mirror line. |
 | Dimension | Click a line or arc and type its new length or radius. |
+| Midpoint line | Click the middle, then one end. |
+| Rectangle: 3-point, centre | Two corners of one side then the opposite side; or the centre then a corner. |
+| Circle: 2-point, 3-point | The two ends of a diameter; or three points on the circle. |
+| Centre point arc | Centre, start, then where it ends. |
+| Polygon: circumscribed, inscribed | Type the number of sides, click the centre, then the middle of a side or a corner. |
+| Slot: centre to centre, overall | The two centres (or the two far ends), then a point on the edge. |
+| Ellipse | Centre, end of one axis, a point for the other. Drawn as short straight pieces, since a sketch only holds lines and circular arcs. |
+| Circular, Rectangular pattern | Select edges first. Type the number of copies, then click the centre, or two points one step apart. |
+| Break | Click an edge to split it where others cross it, or at the click. |
+| Move, Copy, Rotate, Scale | Select edges first. Move/Copy: click a point and where it goes. Rotate/Scale: type the angle or factor, then click the centre. |
+| Horizontal/Vertical, Parallel, Perpendicular, Equal, Collinear, Concentric | Click the edge to match, then the edge to change. Applied once, not remembered. |
+| Measure | Click two points to read the distance. |
 
 To change a sketch later, click the group once in the PCB editor. A small **Edit sketch** button appears next to the pointer; press it, or press the Sketch toolbar button as before. The floating button comes from a background helper that starts the first time any QOL-KiCAD toolbar button is used after KiCad starts, and stops with KiCad.
 
 Fillet and chamfer work between any two edges: lines, arcs and circles. Click the corner, or click the two edges. A chamfer distance on an arc is measured along the arc. A full circle is left whole by a fillet and cannot be chamfered. Splines and ellipses from a DXF arrive as many short straight pieces, so a fillet there rounds the joint between two of those pieces.
 
-The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Inspect, Insert, View); hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Add shape** places a rounded rectangle, slot or regular polygon.
+The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Constraints, Inspect, Insert, View). Each group shows its main tools; click the name of Create, Modify or Constraints for a menu with all of them. Hover over one for its name, key and what to click. Layer, grid, group name and shortcut layout are in the Sketch panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** (Create menu) places a rounded rectangle, slot or regular polygon.
 
 Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
 
