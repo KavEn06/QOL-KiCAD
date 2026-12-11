@@ -6,8 +6,9 @@ import math
 from dataclasses import replace
 from typing import Callable, List, Optional, Sequence, Set, Tuple
 
-from ..geom import Arc, Line, Point, Shape, dist
-from .model import TOL, Sketch, end_of, nearest_on, tangent_arc
+from ..geom import TAU, Arc, Line, Point, Shape, dist
+from .create import DRAW
+from .model import TOL, Sketch, end_of, nearest_on, rotate_shape, scale_shape, tangent_arc
 
 MM = 1e6
 
@@ -26,8 +27,44 @@ TOOLS: Sequence[Tuple[str, str, str]] = (
     ("offset", "Offset", "Select edges first. Type a distance, then click on the side to copy to."),
     ("mirror", "Mirror", "Select edges first, then click two points of the mirror line."),
     ("dimension", "Dimension", "Click a line to set its length, or an arc or circle to set its radius."),
+    ("midline", "Midpoint line", "Click the middle of the line, then one end."),
+    ("rectc", "Centre rectangle", "Click the centre, then a corner, or type width,height after the first."),
+    ("rect3", "3-point rectangle", "Click two corners of one side, then a point on the opposite side."),
+    ("circle2", "2-point circle", "Click the two ends of a diameter."),
+    ("circle3", "3-point circle", "Click three points on the circle."),
+    ("arcc", "Centre point arc", "Click the centre, the start, then where the arc should end."),
+    ("polygon", "Circumscribed polygon", "Type the number of sides. Click the centre, then the middle of a side."),
+    ("polygon_in", "Inscribed polygon", "Type the number of sides. Click the centre, then a corner."),
+    ("slot", "Centre to centre slot", "Click the centres of the two round ends, then a point on the edge."),
+    ("slot_overall", "Overall slot", "Click the two far ends of the slot, then a point on the edge."),
+    ("ellipse", "Ellipse", "Click the centre, the end of one axis, then a point for the other. Drawn as short straight pieces."),
+    ("pattern_circular", "Circular pattern", "Select edges first. Type the number of copies in the full circle, then click the centre."),
+    ("pattern_rect", "Rectangular pattern", "Select edges first. Type the number of copies in the row, then click two points one step apart."),
+    ("break", "Break", "Click an edge to split it where other edges cross it, or at the click if none do."),
+    ("scale", "Scale", "Select edges first. Type the factor, then click the point to scale about."),
+    ("move", "Move", "Select edges first, then click a point on them and where it should go. Joined edges follow."),
+    ("copy", "Copy", "Select edges first, then click a point on them and where the copy should go."),
+    ("rotate", "Rotate", "Select edges first. Type the angle (anticlockwise), then click the centre."),
+    ("horizontal", "Horizontal/Vertical", "Click a line near the end that should move. Applied once, not remembered."),
+    ("parallel", "Parallel", "Click the line to match, then the line to turn. Applied once, not remembered."),
+    ("perpendicular", "Perpendicular", "Click the line to match, then the line to turn. Applied once, not remembered."),
+    ("equal", "Equal", "Click the edge to match, then the edge to resize (two lines, or two arcs). Applied once."),
+    ("collinear", "Collinear", "Click the line to match, then the line to move onto it. Applied once, not remembered."),
+    ("concentric", "Concentric", "Click the circle or arc to match, then the one to move. Applied once, not remembered."),
+    ("measure", "Measure", "Click two points to read the distance between them."),
 )
-VALUE_TOOLS = {"fillet": 1.0, "chamfer": 1.0, "offset": 1.0}  # default value in mm
+# default typed value of a tool; in mm unless VALUE_UNITS says otherwise
+VALUE_TOOLS = {
+    "fillet": 1.0, "chamfer": 1.0, "offset": 1.0, "polygon": 6.0, "polygon_in": 6.0,
+    "pattern_circular": 6.0, "pattern_rect": 3.0, "scale": 2.0, "rotate": 90.0,
+}  # fmt: skip
+VALUE_UNITS = {
+    "polygon": "sides", "polygon_in": "sides", "pattern_circular": "copies", "pattern_rect": "copies",
+    "scale": "factor", "rotate": "degrees",
+}  # fmt: skip
+_COUNTS = {"polygon": 3, "polygon_in": 3, "pattern_circular": 2, "pattern_rect": 2}  # tool -> smallest whole number
+PAIR_TOOLS = ("parallel", "perpendicular", "equal", "collinear", "concentric")
+NEEDS_SELECTION = ("move", "copy", "rotate", "scale", "pattern_circular", "pattern_rect")
 
 # Keyboard shortcuts: preset -> tool -> key ("L", or "Shift+F").
 # The CAD presets use that program's own sketch key where it has one (marked "own");
@@ -35,12 +72,12 @@ VALUE_TOOLS = {"fillet": 1.0, "chamfer": 1.0, "offset": 1.0}  # default value in
 _QOL = {
     "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "R", "trim": "T", "extend": "E",
     "fillet": "F", "chamfer": "Shift+F", "offset": "O", "mirror": "M", "dimension": "D",
-    "construction": "X",
+    "construction": "X", "measure": "I", "move": "Shift+M",
 }  # fmt: skip
 SHORTCUT_PRESETS = {
     "QOL": _QOL,
-    # own: L line, C circle, R rectangle, T trim, O offset, D dimension, F fillet
-    "Fusion": dict(_QOL),
+    # own: L line, C circle, R rectangle, T trim, O offset, D dimension, F fillet, M move, I measure
+    "Fusion": {**_QOL, "move": "M", "mirror": "Shift+M"},
     # own: L line, A 3-point arc, O offset
     "SolidWorks": dict(_QOL),
     # own: L line, A arc, Shift+A tangent arc, C circle, G corner rectangle, M trim, X extend,
@@ -48,7 +85,7 @@ SHORTCUT_PRESETS = {
     "Onshape": {
         "line": "L", "arc": "A", "tangent": "Shift+A", "circle": "C", "rect": "G", "trim": "M", "extend": "X",
         "fillet": "Shift+F", "chamfer": "Shift+C", "offset": "O", "dimension": "D",
-        "construction": "Q",
+        "construction": "Q", "measure": "I",
     },  # fmt: skip
 }
 
@@ -104,6 +141,13 @@ class Controller:
             return "Click where the shape should go."
         return next(h for n, _, h in TOOLS if n == self.tool)
 
+    def value_label(self) -> str:
+        """What a typed number means in the current tool, with its value now."""
+        if self.tool not in self.values:
+            return "Value"
+        label = next(text for n, text, _ in TOOLS if n == self.tool)
+        return f"{label} ({VALUE_UNITS.get(self.tool, 'mm')}): {self.values[self.tool]:g}"
+
     def set_tool(self, name: str) -> None:
         self.cancel()
         self.tool = name
@@ -139,7 +183,7 @@ class Controller:
         self.guides = []
         q, kind = self.sketch.snap(p, self.tol, self.grid, skip)
         a = self.points[-1] if self.points else None
-        lining = a is not None and self.tool in ("line", "mirror")
+        lining = a is not None and self.tool in ("line", "mirror", "midline", "measure")
         if shift and a is not None:
             q = (q[0], a[1]) if abs(q[0] - a[0]) >= abs(q[1] - a[1]) else (a[0], q[1])
             kind = "horizontal" if q[1] == a[1] else "vertical"
@@ -244,8 +288,13 @@ class Controller:
             i, end = self._chain_from
             arc = tangent_arc(self.sketch.shapes[i], end, p)
             return [arc] if arc is not None else []
-        if self.tool == "mirror":
+        if self.tool in ("mirror", "measure", "pattern_rect"):
             return [Line(pts[0], p)]
+        if self.tool in ("move", "copy"):
+            dx, dy = p[0] - pts[0][0], p[1] - pts[0][1]
+            return [self.sketch.shapes[i].moved(dx, dy) for i in sorted(self.selection)]
+        if self.tool in DRAW:
+            return DRAW[self.tool][1](pts + [p], int(self.values.get(self.tool, 0)))
         return []
 
     def _finish_draft(self, p: Point) -> None:
@@ -296,8 +345,21 @@ class Controller:
             self.placing, self.preview = [], []
             self.selection = set(new)
             return
-        handler = getattr(self, "_press_" + self.tool)
-        handler(raw, shift)
+        if self.tool in DRAW:
+            p = self._click_points(raw, shift, DRAW[self.tool][0])
+            if p is not None:
+                self._finish_draft(p)
+        elif self.tool in PAIR_TOOLS:
+            self._press_pair(raw)
+        elif self.tool in NEEDS_SELECTION and not self.selection:
+            hit = self.sketch.pick(raw, self.tol)
+            if hit is None:
+                self.message = "Select the edges first: click one now, or use the Select tool for more."
+            else:
+                self.selection = {hit}
+                self.message = "Selected. " + self.hint().split(". ", 1)[-1]
+        else:
+            getattr(self, "_press_" + self.tool)(raw, shift)
 
     def release(self, raw: Point, shift: bool = False) -> None:
         if not self._drag:
@@ -468,6 +530,111 @@ class Controller:
         else:
             self.sketch.discard_checkpoint()
 
+    def _press_break(self, raw: Point, shift: bool) -> None:
+        self.sketch.checkpoint()
+        self._edit(self.sketch.break_at(raw, self.tol), "Click on an edge to break it. A circle needs two edges crossing it.")
+
+    def _press_horizontal(self, raw: Point, shift: bool) -> None:
+        i = self.sketch.pick(raw, self.tol)
+        self.sketch.checkpoint()
+        self._edit(i is not None and self.sketch.make_level(i, raw), "Click a straight line.")
+
+    def _press_pair(self, raw: Point) -> None:
+        """Constraint tools that take the edge to match, then the edge to change."""
+        sk = self.sketch
+        hit = sk.pick(raw, self.tol)
+        if hit is None:
+            self._first = None
+            self.selection.clear()
+            self.message = "Click an edge."
+            return
+        if self._first is None:
+            self._first = (hit, raw)
+            self.selection = {hit}
+            self.message = "Now click the edge to change."
+            return
+        ref = self._first[0]
+        self._first = None
+        sk.checkpoint()
+        if self.tool == "equal":
+            done = sk.make_equal(ref, hit)
+        elif self.tool == "collinear":
+            done = sk.make_collinear(ref, hit)
+        elif self.tool == "concentric":
+            done = sk.make_concentric(ref, hit)
+        else:
+            done = sk.make_parallel(ref, hit, raw, square=self.tool == "perpendicular")
+        kinds = "two circles or arcs" if self.tool == "concentric" else "two lines, or two arcs" if self.tool == "equal" else "two lines"
+        self._edit(done, f"This needs {kinds}, and a size that fits.")
+        if done:
+            self.selection = {hit}
+
+    def _transform(self, shapes: Sequence[Shape], keep: bool) -> None:
+        """Add ``shapes`` and select them; unless ``keep``, they replace the selection."""
+        sk = self.sketch
+        sk.checkpoint()
+        if not keep:
+            sk.delete(self.selection)
+        new = sk.add(shapes)
+        if new or not keep:
+            self.selection = set(new)
+        else:
+            sk.discard_checkpoint()
+
+    def _press_move(self, raw: Point, shift: bool) -> None:
+        p = self._click_points(raw, shift, 2)
+        if p is None:
+            return
+        sk, sel = self.sketch, sorted(self.selection)
+        dx, dy = p[0] - self.points[0][0], p[1] - self.points[0][1]
+        self.points, self.preview = [], []
+        if math.hypot(dx, dy) <= TOL:
+            return
+        if self.tool == "copy":
+            self._transform([sk.shapes[i].moved(dx, dy) for i in sel], keep=True)
+        else:
+            sk.checkpoint()
+            sk.shapes = Sketch.moved_from(sk.shapes, sel, dx, dy)
+
+    _press_copy = _press_move
+
+    def _press_rotate(self, raw: Point, shift: bool) -> None:
+        c = self._snap(raw)
+        angle = -math.radians(self.values["rotate"])  # y points down on the board
+        self._transform([rotate_shape(self.sketch.shapes[i], c, angle) for i in sorted(self.selection)], keep=False)
+
+    def _press_scale(self, raw: Point, shift: bool) -> None:
+        c = self._snap(raw)
+        k = self.values["scale"]
+        self._transform([scale_shape(self.sketch.shapes[i], c, k) for i in sorted(self.selection)], keep=False)
+
+    def _press_pattern_circular(self, raw: Point, shift: bool) -> None:
+        c, n = self._snap(raw), int(self.values["pattern_circular"])
+        picked = [self.sketch.shapes[i] for i in sorted(self.selection)]
+        self._transform([rotate_shape(s, c, TAU * k / n) for k in range(1, n) for s in picked], keep=True)
+
+    def _press_pattern_rect(self, raw: Point, shift: bool) -> None:
+        p = self._click_points(raw, shift, 2)
+        if p is None:
+            return
+        dx, dy = p[0] - self.points[0][0], p[1] - self.points[0][1]
+        self.points, self.preview = [], []
+        if math.hypot(dx, dy) <= TOL:
+            return
+        n = int(self.values["pattern_rect"])
+        picked = [self.sketch.shapes[i] for i in sorted(self.selection)]
+        self._transform([s.moved(dx * k, dy * k) for k in range(1, n) for s in picked], keep=True)
+
+    def _press_measure(self, raw: Point, shift: bool) -> None:
+        p = self._click_points(raw, shift, 2)
+        if p is None:
+            return
+        a = self.points[0]
+        self.points, self.preview = [], []
+        self.message = (
+            f"Distance {dist(a, p) / MM:.3f} mm   (X {abs(p[0] - a[0]) / MM:.3f}, Y {abs(p[1] - a[1]) / MM:.3f})"
+        )
+
     def _press_dimension(self, raw: Point, shift: bool) -> None:
         i = self.sketch.pick(raw, self.tol)
         if i is None or self.ask_value is None:
@@ -492,9 +659,17 @@ class Controller:
             self.message = "Type a number, length<angle, or two numbers separated by a comma."
             return False
         sep, v = parsed
-        if self.tool in self.values and sep == "" and v[0] > 0:
+        if self.tool in self.values and sep == "":
+            least = _COUNTS.get(self.tool)
+            if least is not None and (v[0] != int(v[0]) or v[0] < least):
+                self.message = f"Type a whole number, {least} or more."
+                return False
+            if v[0] == 0 or (v[0] < 0 and self.tool != "rotate"):
+                self.message = "Type a number above zero."
+                return False
             self.values[self.tool] = v[0]
-            self.message = f"{self.tool.capitalize()} value: {v[0]:g} mm."
+            self.message = self.value_label() + "."
+            self.preview = self._draft(self.cursor)
             return True
         if not self.points:
             self.message = "Click a first point, then type the size."
@@ -511,10 +686,11 @@ class Controller:
                 p = (a[0] + v[0] * MM * math.cos(ang), a[1] + v[0] * MM * math.sin(ang))
         elif self.tool == "circle" and sep == "":
             p = (a[0] + v[0] * MM, a[1])
-        elif self.tool == "rect" and len(v) == 2:
+        elif self.tool in ("rect", "rectc") and len(v) == 2 and sep != "<":
             sx = -1 if self.cursor[0] < a[0] else 1
             sy = -1 if self.cursor[1] < a[1] else 1
-            p = (a[0] + sx * v[0] * MM, a[1] + sy * v[1] * MM)
+            k = MM if self.tool == "rect" else MM / 2
+            p = (a[0] + sx * v[0] * k, a[1] + sy * v[1] * k)
         else:
             self.message = "That value does not fit this tool."
             return False
