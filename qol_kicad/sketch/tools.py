@@ -16,10 +16,10 @@ MM = 1e6
 TOOLS: Sequence[Tuple[str, str, str]] = (
     ("select", "Select", "Click or drag a box to select. Drag an edge or a corner to move it; joined edges follow."),
     ("line", "Line", "Click points. Type a length, length<angle or dx,dy and press Enter. Esc ends the chain."),
-    ("arc", "Arc", "Click the start, the end, then a point on the arc."),
+    ("arc", "3-point arc", "Click the start, the end, then a point on the arc."),
     ("tangent", "Tangent arc", "Click the end of an edge, then where the arc should end."),
-    ("circle", "Circle", "Click the centre, then a point on the circle, or type the radius."),
-    ("rect", "Rectangle", "Click two opposite corners, or type width,height after the first."),
+    ("circle", "Centre circle", "Click the centre, then a point on the circle, or type the radius."),
+    ("rect", "2-point rectangle", "Click two opposite corners, or type width,height after the first."),
     ("trim", "Trim", "Click the piece of an edge to remove."),
     ("extend", "Extend", "Click near the end of an edge to lengthen it to the next edge."),
     ("fillet", "Fillet", "Type a radius, then click the two edges of a corner (or the corner itself) to round it."),

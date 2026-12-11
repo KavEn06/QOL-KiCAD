@@ -43,16 +43,55 @@ def is_dark() -> bool:
 ICONS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "icons", "sketch")
 
 # Toolbar buttons in groups. Tools come from TOOLS; the rest are ACTIONS.
+# Each group shows a few buttons; a group with more tools opens the rest from its name, as a menu.
+# Menu entries: a tool or action, None for a separator, or (submenu label, tools).
 RIBBON = (
-    ("Select", ("select",)),
-    ("Create", ("line", "arc", "tangent", "circle", "rect", "shape", "construction")),
-    ("Modify", ("trim", "extend", "fillet", "chamfer", "offset", "mirror")),
-    ("Inspect", ("dimension",)),
-    ("Insert", ("dxf",)),
-    ("View", ("undo", "redo", "fit")),
-)
+    ("Select", ("select",), None),
+    (
+        "Create",
+        ("line", "rect", "circle", "arc", "polygon", "slot"),
+        (
+            "line", "midline",
+            ("Rectangle", ("rect", "rect3", "rectc")),
+            ("Circle", ("circle", "circle2", "circle3")),
+            ("Arc", ("arc", "arcc", "tangent")),
+            ("Polygon", ("polygon", "polygon_in")),
+            "ellipse",
+            ("Slot", ("slot", "slot_overall")),
+            None, "mirror", "pattern_circular", "pattern_rect",
+            None, "shape", "construction",
+        ),
+    ),
+    (
+        "Modify",
+        ("fillet", "chamfer", "offset", "trim", "extend", "move"),
+        ("fillet", "chamfer", "offset", None, "trim", "extend", "break", "scale", "move", "copy", "rotate"),
+    ),
+    (
+        "Constraints",
+        ("horizontal", "parallel", "perpendicular"),
+        ("horizontal", "parallel", "perpendicular", "equal", "collinear", "concentric"),
+    ),
+    ("Inspect", ("dimension", "measure"), None),
+    ("Insert", ("dxf",), None),
+    ("View", ("undo", "redo", "fit"), None),
+)  # fmt: skip
+MENU = "menu:"  # prefix of the name of a group's menu button
+
+
+def menu_tools(entries) -> List[str]:
+    """Every tool and action a group's menu holds."""
+    out: List[str] = []
+    for e in entries or ():
+        if isinstance(e, tuple):
+            out.extend(e[1])
+        elif e is not None:
+            out.append(e)
+    return out
+
+
 ACTIONS = {
-    "shape": ("Add shape", "Rounded rectangle, slot or polygon by size."),
+    "shape": ("Shape by size...", "Rounded rectangle, slot or polygon by size."),
     "construction": ("Construction", "Draw new edges as construction lines, or switch the selected edges."),
     "dxf": ("Insert DXF", "Read a DXF file and place it in the sketch."),
     "undo": ("Undo", "Cmd/Ctrl+Z"),
@@ -290,13 +329,17 @@ class Ribbon(wx.Window):
         self.finish_label = finish_label
         self.active: set = set()
         self.tips: dict = {}
+        self.labels: dict = {}  # name -> (label, key), for the menus
         self.hover: Optional[str] = None
         self.pressed: Optional[str] = None
-        self.names = [n for _, names in RIBBON for n in names] + ["finish"]
+        self.names = []
+        for caption, names, menu in RIBBON:
+            self.names += list(names) + ([MENU + caption] if menu else [])
+        self.names.append("finish")
         self.focus = self.names[0]
         self.dark = is_dark()
         self.bitmaps = {}
-        for name in self.names[:-1]:
+        for name in {n for _, names, menu in RIBBON for n in list(names) + menu_tools(menu)}:
             path = os.path.join(ICONS, name + ("_dark" if self.dark else "") + ".png")
             self.bitmaps[name] = wx.Bitmap(path, wx.BITMAP_TYPE_PNG) if os.path.exists(path) else None
         self.Bind(wx.EVT_PAINT, self.on_paint)
@@ -312,12 +355,15 @@ class Ribbon(wx.Window):
         """Buttons as (name, x, y, w, h), group captions as (text, x0, x1), and divider x positions."""
         cells, captions, dividers = [], [], []
         x, y = GRID8, (RIBBON_H - CAPTION_H - CELL) // 2 + 1
-        for caption, names in RIBBON:
+        for caption, names, menu in RIBBON:
             x0 = x
             for name in names:
                 cells.append((name, x, y, CELL, CELL))
                 x += CELL + 2
-            captions.append((caption, x0, x - 2))
+            if menu:
+                cells.append((MENU + caption, x0, RIBBON_H - CAPTION_H - 4, x - 2 - x0, CAPTION_H + 2))
+            else:
+                captions.append((caption, x0, x - 2))
             x += GRID8
             dividers.append(x - 1)
             x += GRID8
@@ -357,7 +403,47 @@ class Ribbon(wx.Window):
         self.Refresh()
         if name and name == self._at(event.GetX(), event.GetY()):
             self.focus = name
-            self.on_click(name, False)
+            self._press(name, False)
+
+    def _press(self, name: str, keyboard: bool) -> None:
+        if name.startswith(MENU):
+            self.show_menu(name[len(MENU) :], keyboard)
+        else:
+            self.on_click(name, keyboard)
+
+    def show_menu(self, caption: str, keyboard: bool = False) -> None:
+        """Drop the group's menu under its name; the chosen tool is clicked like a button."""
+        entries = next(menu for c, _, menu in RIBBON if c == caption)
+        chosen: List[str] = []
+        small = {}
+
+        def add(menu: wx.Menu, name: str) -> None:
+            label, key = self.labels.get(name, (name, None))
+            item = wx.MenuItem(menu, wx.ID_ANY, f"{label}\t{key}" if key else label)
+            if self.bitmaps.get(name):
+                if name not in small:
+                    small[name] = wx.Bitmap(self.bitmaps[name].ConvertToImage().Scale(18, 18, wx.IMAGE_QUALITY_HIGH))
+                item.SetBitmap(small[name])
+            menu.Append(item)
+            self.Bind(wx.EVT_MENU, lambda e, n=name: chosen.append(n), item)
+
+        menu = wx.Menu()
+        for entry in entries:
+            if entry is None:
+                menu.AppendSeparator()
+            elif isinstance(entry, tuple):
+                sub = wx.Menu()
+                for name in entry[1]:
+                    add(sub, name)
+                menu.AppendSubMenu(sub, entry[0])
+            else:
+                add(menu, entry)
+        x = next(cx for n, cx, _, _, _ in self._cells() if n == MENU + caption)
+        self.hover = self.pressed = None
+        self.PopupMenu(menu, (int(x), RIBBON_H - 2))
+        menu.Destroy()
+        if chosen:
+            self.on_click(chosen[0], keyboard)
 
     def on_key(self, event) -> None:
         key = event.GetKeyCode()
@@ -367,7 +453,7 @@ class Ribbon(wx.Window):
             self.Refresh()
         elif key in (wx.WXK_SPACE, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             if not event.IsAutoRepeat():  # a held key must not undo twice
-                self.on_click(self.focus, True)
+                self._press(self.focus, True)
         elif key == wx.WXK_TAB:
             self.Navigate(wx.NavigationKeyEvent.IsBackward if event.ShiftDown() else wx.NavigationKeyEvent.IsForward)
         else:
@@ -391,7 +477,18 @@ class Ribbon(wx.Window):
         for name, x, y, cw, ch in cells:
             hover, pressed = name == self.hover, name == self.pressed
             gc.SetPen(wx.TRANSPARENT_PEN)
-            if name == "finish":
+            if name.startswith(MENU):
+                caption = name[len(MENU) :]
+                shown, menu = next((names, menu) for c, names, menu in RIBBON if c == caption)
+                inside = any(n in self.active and n not in shown for n in menu_tools(menu))
+                if hover or pressed:
+                    gc.SetBrush(wx.Brush(wx.Colour(*ink, 46 if pressed else 24)))
+                    gc.DrawRoundedRectangle(x, y, cw, ch, 4)
+                gc.SetFont(self.GetFont().Smaller(), ORANGE if inside else wx.Colour(*ink, 190 if hover else 150))
+                text = caption + " \u25be"
+                tw, th = gc.GetTextExtent(text)
+                gc.DrawText(text, x + (cw - tw) / 2, y + (ch - th) / 2)
+            elif name == "finish":
                 gc.SetBrush(wx.Brush(ORANGE_PRESSED if pressed else ORANGE_HOVER if hover else ORANGE))
                 gc.DrawRoundedRectangle(x, y, cw, ch, 6)
                 gc.SetFont(self.GetFont().Bold(), wx.WHITE)
@@ -444,7 +541,7 @@ class SketchFrame(wx.Frame):
         save_shortcuts: Optional[Callable[[str], None]] = None,
     ):
         title = "QOL-KiCAD: Sketch" + (f" (editing group '{name}')" if editing else "")
-        super().__init__(None, title=title, size=(1180, 780))
+        super().__init__(None, title=title, size=(1240, 800))
         self.sketch = Sketch(shapes, reference)
         self.c = Controller(self.sketch, ask_value=self.ask_value)
         self.on_finish, self.ask, self.read_dxf = on_finish, ask, read_dxf
@@ -526,10 +623,7 @@ class SketchFrame(wx.Frame):
             active.add("construction")
         self.ribbon.set_active(active)
         self.construction.SetValue(c.construction)
-        if c.tool in c.values:
-            label = f"{c.tool.capitalize()} (mm): {c.values[c.tool]:g}"
-        else:
-            label = "Value"
+        label = c.value_label()
         if self.value_label.GetLabel() != label:
             self.value_label.SetLabel(label)
             self.value_label.GetContainingSizer().Layout()
@@ -562,6 +656,10 @@ class SketchFrame(wx.Frame):
         for name, (label, hint) in names.items():
             key = keys.get(name)
             self.ribbon.tips[name] = (f"{label} ({key})" if key else label) + (f"\n{hint}" if hint else "")
+            self.ribbon.labels[name] = (label, key)
+        for caption, _, menu in RIBBON:
+            if menu:
+                self.ribbon.tips[MENU + caption] = f"All {caption.lower()} tools"
         key = keys.get("construction")
         self.construction.SetLabel(f"Construction ({key})" if key else "Construction")
 
