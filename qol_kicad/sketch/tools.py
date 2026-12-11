@@ -572,6 +572,9 @@ class Controller:
     def _transform(self, shapes: Sequence[Shape], keep: bool) -> None:
         """Add ``shapes`` and select them; unless ``keep``, they replace the selection."""
         sk = self.sketch
+        if not keep and any(s.length <= TOL for s in shapes):
+            self.message = "That would make an edge too small to keep."
+            return
         sk.checkpoint()
         if not keep:
             sk.delete(self.selection)

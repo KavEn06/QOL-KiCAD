@@ -402,9 +402,9 @@ class Sketch:
             return True
         eps = TOL / max(s.length, 1.0)
         inner = [t for t in cuts if eps < t < 1 - eps]
-        before = max((t for t in inner if t < u - eps), default=None)
-        after = min((t for t in inner if t > u + eps), default=None)
-        at = [t for t in (before, after) if t is not None] or [u]
+        before = max((t for t in inner if t <= u + eps), default=None)  # a crossing under the click counts
+        after = min((t for t in inner if t >= u - eps), default=None)
+        at = sorted({t for t in (before, after) if t is not None}) or [u]
         at = [t for t in at if eps < t < 1 - eps]
         if not at:
             return False
@@ -413,12 +413,22 @@ class Sketch:
         return True
 
     # -- constraints, applied once: the edge is moved now and nothing is remembered ------
-    def _turn(self, i: int, d: Point, near: Point) -> bool:
-        """Point line ``i`` along ``d`` keeping its length. The end nearer ``near`` moves; joined ends follow."""
+    def _turn(self, i: int, d: Point, near: Point, ref: Optional[int] = None) -> bool:
+        """Point line ``i`` along ``d`` keeping its length. The end nearer ``near`` moves; joined ends follow.
+
+        An end joined to edge ``ref`` stays put, so the edge being matched is not changed.
+        """
         s = self.shapes[i]
         if not isinstance(s, Line) or s.length <= TOL:
             return False
         end = 0 if dist(s.a, near) < dist(s.b, near) else 1
+        if ref is not None:
+            r = self.shapes[ref]
+            held = [k for k in (0, 1) if any(dist(end_of(s, k), q) <= TOL for q in (r.start, r.end))]
+            if len(held) == 2:
+                return False
+            if held:
+                end = 1 - held[0]
         pivot, old = end_of(s, 1 - end), end_of(s, end)
         if (old[0] - pivot[0]) * d[0] + (old[1] - pivot[1]) * d[1] < 0:
             d = (-d[0], -d[1])
@@ -441,7 +451,7 @@ class Sketch:
         if ref == i or not isinstance(r, Line) or r.length <= TOL:
             return False
         d = ((r.b[0] - r.a[0]) / r.length, (r.b[1] - r.a[1]) / r.length)
-        return self._turn(i, (-d[1], d[0]) if square else d, near)
+        return self._turn(i, (-d[1], d[0]) if square else d, near, ref)
 
     def make_equal(self, ref: int, i: int) -> bool:
         """Give line ``i`` the length of line ``ref``, or arc ``i`` the radius of arc ``ref``."""
@@ -466,8 +476,9 @@ class Sketch:
             return (r.a[0] + d[0] * t, r.a[1] + d[1] * t)
 
         a, b = onto(s.a), onto(s.b)
-        if dist(a, b) <= TOL:
-            return False
+        if dist(a, b) <= TOL:  # at a right angle: turn it about its middle instead
+            m, h = onto(((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2)), s.length / 2
+            a, b = (m[0] - d[0] * h, m[1] - d[1] * h), (m[0] + d[0] * h, m[1] + d[1] * h)
         out = self.dragged_from(self.shapes, s.a, a)
         self.shapes = self.dragged_from(out, s.b, b)
         return True
