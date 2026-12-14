@@ -81,6 +81,11 @@ class Flat(wx.Window):
     def on_key(self, event) -> None:
         if event.GetKeyCode() in (wx.WXK_SPACE, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER, wx.WXK_DOWN):
             self.press()
+        elif event.GetKeyCode() == wx.WXK_TAB:
+            # WANTS_CHARS keeps Tab from moving focus on Windows, so move it here
+            self.Navigate(
+                wx.NavigationKeyEvent.IsBackward if event.ShiftDown() else wx.NavigationKeyEvent.IsForward
+            )
         else:
             event.Skip()
 
