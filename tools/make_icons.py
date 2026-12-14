@@ -66,9 +66,11 @@ for draw in TOOLBAR:
             img.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, f"{name}{suffix}_{size}.png"))
 
 
-# -- icons of the sketch window's own toolbar: neutral lines with an orange accent, ------
+# -- icons of the sketch window's own toolbar: blue geometry with tinted closed shapes, ---
+# -- grey for what a tool works against, orange for picked points and what it changes; ---
 # -- drawn once for a light toolbar and once (``_dark``) for a dark one ------------------
 FG = (0, 0, 0, 0)  # the geometry; set per theme below
+FILL = (0, 0, 0, 0)  # inside of closed geometry
 HELP = (0, 0, 0, 0)  # what the tool works against
 ORANGE = (240, 124, 20, 255)  # points picked, and what the tool changes
 W = 8
@@ -85,6 +87,10 @@ class Thin:
         def call(*args, **kw):
             if "width" in kw:
                 kw["width"] = max(1, round(kw["width"] * self.factor))
+            if name in ("ellipse", "rectangle", "polygon", "rounded_rectangle") and "fill" not in kw:
+                tint = {FG: FILL, ORANGE: ORANGE[:3] + (50,)}.get(kw.get("outline"))
+                if tint:
+                    kw["fill"] = tint
             return getattr(self.d, name)(*args, **kw)
 
         return call
@@ -106,7 +112,7 @@ def dashed(d, a, b, fill, width=5, dash=10, gap=8):
 
 
 def s_select(d):
-    d.polygon([(26, 10), (26, 72), (41, 58), (52, 84), (63, 79), (52, 54), (72, 54)], fill=FG)
+    d.polygon([(26, 10), (26, 72), (41, 58), (52, 84), (63, 79), (52, 54), (72, 54)], fill=HELP)
 
 
 def s_line(d):
@@ -205,18 +211,18 @@ def s_dxf(d):
 
 
 def s_undo(d):
-    d.arc([(22, 28), (78, 84)], 200, 80, fill=FG, width=W)
-    d.polygon([(10, 34), (36, 30), (22, 56)], fill=FG)
+    d.arc([(22, 28), (78, 84)], 200, 80, fill=HELP, width=W)
+    d.polygon([(10, 34), (36, 30), (22, 56)], fill=HELP)
 
 
 def s_redo(d):
-    d.arc([(18, 28), (74, 84)], 100, 340, fill=FG, width=W)
-    d.polygon([(86, 34), (60, 30), (74, 56)], fill=FG)
+    d.arc([(18, 28), (74, 84)], 100, 340, fill=HELP, width=W)
+    d.polygon([(86, 34), (60, 30), (74, 56)], fill=HELP)
 
 
 def s_fit(d):
     for (x, y), (sx, sy) in zip([(12, 12), (84, 12), (84, 84), (12, 84)], [(1, 1), (-1, 1), (-1, -1), (1, -1)]):
-        d.line([(x + 20 * sx, y), (x, y), (x, y + 20 * sy)], fill=FG, width=6, joint="curve")
+        d.line([(x + 20 * sx, y), (x, y), (x, y + 20 * sy)], fill=HELP, width=6, joint="curve")
     d.rectangle([(32, 34), (64, 62)], outline=FG, width=6)
 
 
@@ -380,8 +386,8 @@ def s_measure(d):
 
 
 os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)
-for suffix, fg in (("", (62, 66, 74)), ("_dark", (226, 228, 232))):
-    FG, HELP = fg + (255,), fg + (120,)
+for suffix, fg, grey in (("", (30, 98, 190), (96, 102, 112)), ("_dark", (120, 176, 255), (190, 194, 202))):
+    FG, FILL, HELP = fg + (255,), fg + (44,), grey + (255,)
     for name, draw in list(globals().items()):
         if name.startswith("s_"):
             # crop to the drawing and scale it up to the edges, so no icon carries its own margin;
