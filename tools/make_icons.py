@@ -66,15 +66,15 @@ for draw in TOOLBAR:
             img.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, f"{name}{suffix}_{size}.png"))
 
 
-# -- icons of the sketch window's own toolbar: blue geometry with tinted closed shapes, ---
-# -- grey for what a tool works against, orange for picked points and what it changes; ---
-# -- drawn once for a light toolbar and once (``_dark``) for a dark one ------------------
+# -- icons of the sketch window's own toolbars, in the style of KiCad's: grey geometry with ---
+# -- grey-filled closed shapes, lighter grey for what a tool works against, blue for picked ---
+# -- points and what it changes; drawn for a light toolbar and (``_dark``) for a dark one -----
 FG = (0, 0, 0, 0)  # the geometry; set per theme below
 FILL = (0, 0, 0, 0)  # inside of closed geometry
 HELP = (0, 0, 0, 0)  # what the tool works against
-ORANGE = (240, 124, 20, 255)  # points picked, and what the tool changes
+ACCENT = (0, 0, 0, 1)  # points picked, and what the tool changes
 W = 8
-THIN = 0.55  # stroke widths below are multiplied by this
+THIN = 0.8  # stroke widths below are multiplied by this
 
 
 class Thin:
@@ -88,16 +88,21 @@ class Thin:
             if "width" in kw:
                 kw["width"] = max(1, round(kw["width"] * self.factor))
             if name in ("ellipse", "rectangle", "polygon", "rounded_rectangle") and "fill" not in kw:
-                tint = {FG: FILL, ORANGE: ORANGE[:3] + (50,)}.get(kw.get("outline"))
+                tint = {FG: FILL, ACCENT: ACCENT[:3] + (70,)}.get(kw.get("outline"))
                 if tint:
                     kw["fill"] = tint
+            if name == "line" and kw.get("width", 0) > 2:  # round ends, like KiCad's icons
+                kw.setdefault("joint", "curve")
+                r = kw["width"] / 2
+                for x, y in (args[0][0], args[0][-1]):
+                    self.d.ellipse([(x - r, y - r), (x + r, y + r)], fill=kw.get("fill"))
             return getattr(self.d, name)(*args, **kw)
 
         return call
 
 
 def dot(d, p, fill=None, r=6):
-    fill = fill or ORANGE
+    fill = fill or ACCENT
     d.ellipse([(p[0] - r, p[1] - r), (p[0] + r, p[1] + r)], fill=fill)
 
 
@@ -112,7 +117,7 @@ def dashed(d, a, b, fill, width=5, dash=10, gap=8):
 
 
 def s_select(d):
-    d.polygon([(26, 10), (26, 72), (41, 58), (52, 84), (63, 79), (52, 54), (72, 54)], fill=HELP)
+    d.polygon([(26, 10), (26, 72), (41, 58), (52, 84), (63, 79), (52, 54), (72, 54)], fill=FG)
 
 
 def s_line(d):
@@ -148,76 +153,76 @@ def s_rect(d):
 
 def s_shape(d):
     d.rounded_rectangle([(10, 40), (70, 80)], radius=20, outline=FG, width=W)
-    d.line([(74, 10), (74, 38)], fill=ORANGE, width=6)
-    d.line([(60, 24), (88, 24)], fill=ORANGE, width=6)
+    d.line([(74, 10), (74, 38)], fill=ACCENT, width=6)
+    d.line([(60, 24), (88, 24)], fill=ACCENT, width=6)
 
 
 def s_trim(d):
     d.line([(12, 64), (84, 64)], fill=FG, width=W)
     d.line([(60, 86), (60, 44)], fill=FG, width=W)
     dashed(d, (60, 40), (60, 10), HELP, 6, 7, 6)
-    d.line([(46, 12), (74, 36)], fill=ORANGE, width=5)
-    d.line([(74, 12), (46, 36)], fill=ORANGE, width=5)
+    d.line([(46, 12), (74, 36)], fill=ACCENT, width=5)
+    d.line([(74, 12), (46, 36)], fill=ACCENT, width=5)
 
 
 def s_extend(d):
     d.line([(80, 10), (80, 86)], fill=HELP, width=W)
     d.line([(10, 48), (40, 48)], fill=FG, width=W)
-    dashed(d, (44, 48), (64, 48), ORANGE, 6, 8, 6)
-    d.polygon([(76, 48), (58, 36), (58, 60)], fill=ORANGE)
+    dashed(d, (44, 48), (64, 48), ACCENT, 6, 8, 6)
+    d.polygon([(76, 48), (58, 36), (58, 60)], fill=ACCENT)
 
 
 def s_fillet(d):
     d.line([(12, 18), (50, 18)], fill=FG, width=W)
     d.line([(80, 48), (80, 86)], fill=FG, width=W)
-    d.arc([(20, 18), (80, 78)], 270, 360, fill=ORANGE, width=W)
+    d.arc([(20, 18), (80, 78)], 270, 360, fill=ACCENT, width=W)
 
 
 def s_chamfer(d):
     d.line([(12, 18), (48, 18)], fill=FG, width=W)
     d.line([(80, 50), (80, 86)], fill=FG, width=W)
-    d.line([(48, 18), (80, 50)], fill=ORANGE, width=W)
+    d.line([(48, 18), (80, 50)], fill=ACCENT, width=W)
 
 
 def s_offset(d):
     d.line([(12, 82), (12, 14), (82, 14)], fill=FG, width=W, joint="curve")
-    d.line([(36, 82), (36, 38), (82, 38)], fill=ORANGE, width=W, joint="curve")
+    d.line([(36, 82), (36, 38), (82, 38)], fill=ACCENT, width=W, joint="curve")
 
 
 def s_mirror(d):
     dashed(d, (48, 8), (48, 88), HELP, 6, 9, 7)
     d.polygon([(38, 24), (38, 72), (10, 72)], outline=FG, width=7)
-    d.polygon([(58, 24), (58, 72), (86, 72)], outline=ORANGE, width=7)
+    d.polygon([(58, 24), (58, 72), (86, 72)], outline=ACCENT, width=7)
 
 
 def s_dimension(d):
     d.line([(14, 76), (82, 76)], fill=FG, width=W)
     d.line([(14, 62), (14, 22)], fill=HELP, width=5)
     d.line([(82, 62), (82, 22)], fill=HELP, width=5)
-    d.line([(24, 34), (72, 34)], fill=ORANGE, width=5)
-    d.polygon([(16, 34), (30, 26), (30, 42)], fill=ORANGE)
-    d.polygon([(80, 34), (66, 26), (66, 42)], fill=ORANGE)
+    d.line([(24, 34), (72, 34)], fill=ACCENT, width=5)
+    d.polygon([(16, 34), (30, 26), (30, 42)], fill=ACCENT)
+    d.polygon([(80, 34), (66, 26), (66, 42)], fill=ACCENT)
 
 
 def s_construction(d):
-    dashed(d, (12, 82), (84, 14), ORANGE, 8, 15, 10)
+    dashed(d, (12, 82), (84, 14), ACCENT, 8, 15, 10)
 
 
 def s_dxf(d):
     d.line([(34, 12), (66, 12), (84, 30), (84, 84), (34, 84), (34, 60)], fill=FG, width=6, joint="curve")
     d.line([(64, 12), (64, 32), (84, 32)], fill=FG, width=5)
-    d.line([(8, 40), (40, 40)], fill=ORANGE, width=7)
-    d.polygon([(56, 40), (36, 26), (36, 54)], fill=ORANGE)
+    d.line([(8, 40), (40, 40)], fill=ACCENT, width=7)
+    d.polygon([(56, 40), (36, 26), (36, 54)], fill=ACCENT)
 
 
 def s_undo(d):
-    d.arc([(22, 28), (78, 84)], 200, 80, fill=HELP, width=W)
-    d.polygon([(10, 34), (36, 30), (22, 56)], fill=HELP)
+    d.arc([(22, 28), (78, 84)], 200, 80, fill=FG, width=W)
+    d.polygon([(10, 34), (36, 30), (22, 56)], fill=FG)
 
 
 def s_redo(d):
-    d.arc([(18, 28), (74, 84)], 100, 340, fill=HELP, width=W)
-    d.polygon([(86, 34), (60, 30), (74, 56)], fill=HELP)
+    d.arc([(18, 28), (74, 84)], 100, 340, fill=FG, width=W)
+    d.polygon([(86, 34), (60, 30), (74, 56)], fill=FG)
 
 
 def s_fit(d):
@@ -304,25 +309,25 @@ def s_ellipse(d):
 
 def s_pattern_circular(d):
     for x, y in _ngon(6, 34, 0.52):
-        d.ellipse([(x - 9, y - 9), (x + 9, y + 9)], outline=ORANGE if y < 20 else FG, width=6)
+        d.ellipse([(x - 9, y - 9), (x + 9, y + 9)], outline=ACCENT if y < 20 else FG, width=6)
     dot(d, (48, 48), FG, 4)
 
 
 def s_pattern_rect(d):
     for k, (x, y) in enumerate([(12, 14), (58, 14), (12, 58), (58, 58)]):
-        d.rectangle([(x, y), (x + 26, y + 26)], outline=ORANGE if k == 0 else FG, width=6)
+        d.rectangle([(x, y), (x + 26, y + 26)], outline=ACCENT if k == 0 else FG, width=6)
 
 
 def s_break(d):
     d.line([(8, 48), (38, 48)], fill=FG, width=W)
     d.line([(58, 48), (88, 48)], fill=FG, width=W)
-    d.line([(38, 30), (38, 66)], fill=ORANGE, width=6)
-    d.line([(58, 30), (58, 66)], fill=ORANGE, width=6)
+    d.line([(38, 30), (38, 66)], fill=ACCENT, width=6)
+    d.line([(58, 30), (58, 66)], fill=ACCENT, width=6)
 
 
 def s_scale(d):
     d.rectangle([(10, 50), (46, 86)], outline=FG, width=W)
-    d.rectangle([(10, 10), (86, 86)], outline=ORANGE, width=6)
+    d.rectangle([(10, 10), (86, 86)], outline=ACCENT, width=6)
     dot(d, (10, 86))
 
 
@@ -335,7 +340,7 @@ def s_move(d):
 
 def s_copy(d):
     d.rectangle([(10, 10), (60, 60)], outline=FG, width=W)
-    d.rectangle([(36, 36), (86, 86)], outline=ORANGE, width=W)
+    d.rectangle([(36, 36), (86, 86)], outline=ACCENT, width=W)
 
 
 def s_rotate(d):
@@ -345,49 +350,53 @@ def s_rotate(d):
 
 
 def s_horizontal(d):
-    d.line([(10, 80), (86, 80)], fill=ORANGE, width=W)
-    d.line([(18, 80), (18, 10)], fill=ORANGE, width=W)
+    d.line([(10, 80), (86, 80)], fill=ACCENT, width=W)
+    d.line([(18, 80), (18, 10)], fill=ACCENT, width=W)
     for x in range(34, 90, 14):
         d.line([(x, 92), (x - 10, 82)], fill=HELP, width=4)
 
 
 def s_parallel(d):
     d.line([(10, 70), (60, 14)], fill=FG, width=W)
-    d.line([(36, 84), (86, 28)], fill=ORANGE, width=W)
+    d.line([(36, 84), (86, 28)], fill=ACCENT, width=W)
 
 
 def s_perpendicular(d):
     d.line([(10, 84), (86, 84)], fill=FG, width=W)
-    d.line([(48, 84), (48, 10)], fill=ORANGE, width=W)
+    d.line([(48, 84), (48, 10)], fill=ACCENT, width=W)
     d.line([(48, 66), (66, 66), (66, 84)], fill=HELP, width=4)
 
 
 def s_equal(d):
-    d.line([(14, 34), (82, 34)], fill=ORANGE, width=10)
+    d.line([(14, 34), (82, 34)], fill=ACCENT, width=10)
     d.line([(14, 62), (82, 62)], fill=FG, width=10)
 
 
 def s_collinear(d):
     d.line([(8, 84), (38, 54)], fill=FG, width=W)
     dashed(d, (42, 50), (56, 36), HELP, 5, 6, 5)
-    d.line([(60, 32), (88, 4)], fill=ORANGE, width=W)
+    d.line([(60, 32), (88, 4)], fill=ACCENT, width=W)
 
 
 def s_concentric(d):
     d.ellipse([(10, 10), (86, 86)], outline=FG, width=W)
-    d.ellipse([(30, 30), (66, 66)], outline=ORANGE, width=W)
+    d.ellipse([(30, 30), (66, 66)], outline=ACCENT, width=W)
 
 
 def s_measure(d):
     d.polygon([(8, 62), (62, 8), (88, 34), (34, 88)], outline=FG, width=6)
     for k in range(1, 5):
         x, y = 8 + 54 * k / 5, 62 - 54 * k / 5
-        d.line([(x, y), (x + 9, y + 9)], fill=ORANGE, width=5)
+        d.line([(x, y), (x + 9, y + 9)], fill=ACCENT, width=5)
 
 
 os.makedirs(os.path.join(OUT, "sketch"), exist_ok=True)
-for suffix, fg, grey in (("", (30, 98, 190), (96, 102, 112)), ("_dark", (120, 176, 255), (190, 194, 202))):
-    FG, FILL, HELP = fg + (255,), fg + (44,), grey + (255,)
+THEMES = (
+    ("", (84, 84, 84), (194, 194, 194), (160, 160, 160), (26, 129, 196)),
+    ("_dark", (222, 212, 222), (128, 124, 128), (150, 146, 150), (66, 184, 235)),
+)
+for suffix, fg, fill, grey, accent in THEMES:
+    FG, FILL, HELP, ACCENT = fg + (255,), fill + (255,), grey + (255,), accent + (255,)
     for name, draw in list(globals().items()):
         if name.startswith("s_"):
             # crop to the drawing and scale it up to the edges, so no icon carries its own margin;

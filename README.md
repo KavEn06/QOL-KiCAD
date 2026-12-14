@@ -107,7 +107,7 @@ Fillet and chamfer work between any two edges: lines, arcs and circles. Click th
 
 ### The window
 
-The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Constraints, Inspect, Insert, View). Each group shows its main tools; click the name of Create, Modify or Constraints for a menu with all of them. Hover over one for its name, key and what to click. Group name, layer, grid, the construction switch and the shortcut layout are in the panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** (Create menu) places a rounded rectangle, slot or regular polygon.
+The window is laid out like the PCB editor. The toolbar along the top holds undo, redo, zoom to fit, Insert DXF, Shape by size and the modify, pattern, constraint and inspect tools. The toolbar down the right holds select, the drawing tools and the construction switch. A button with a mark in its corner holds several tools (for example the three rectangles): it shows the last one used, and a long press or right click lists the others. Hover over a button for its name, key and what to click. Group name, layer, grid and the shortcut layout are in the row under the top toolbar, next to **Finish Sketch** and **Cancel**. Tab reaches a toolbar; the arrow keys move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** places a rounded rectangle, slot or regular polygon.
 
 ### Snaps
 
@@ -175,7 +175,7 @@ python3 -m pytest
 
 - `qol_kicad/geom.py`, `outline.py`, `generators.py`, `follow.py`: pure geometry, no KiCad needed.
 - `qol_kicad/dxf.py`: DXF reader (ezdxf).
-- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `store.py` keeps construction lines next to the board; `window.py` is the wx toolbar, canvas and palette. `tools/make_icons.py` regenerates the icons.
+- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `store.py` keeps construction lines next to the board; `window.py` is the wx toolbars and canvas. `tools/make_icons.py` regenerates the icons.
 - `qol_kicad/kicad_io.py`, `actions.py`, `ui.py`: KiCad IPC bridge, the toolbar actions and their dialogs.
 - `tests/test_smoke_pcbnew.py` needs KiCad's `pcbnew` module, so run the tests with the Python that KiCad uses (`/usr/bin/python3` on Linux); it is skipped otherwise.
 - `tools/make_icons.py` regenerates `icons/`.
