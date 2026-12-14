@@ -592,37 +592,40 @@ class SketchFrame(wx.Frame):
         theme = user_theme(config_dir())
         self.layer_colours = [wx.Colour(*layer_colour(v, theme)) for v in self.layers]
 
-        # the panel on the right: finish, the group's name and the layer it goes on
+        # the strip on the right, built like the toolbar's segments: finish, group name, layer
         side = wx.BoxSizer(wx.VERTICAL)
+        tiny = small.Smaller()
+        grey = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT)
 
-        def caption(label: str) -> None:
-            text = wx.StaticText(root, label=label)
-            text.SetFont(small)
-            text.SetForegroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRAYTEXT))
-            side.Add(text, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        def segment(label: str, content, flag: int = wx.ALIGN_CENTER_HORIZONTAL) -> None:
+            if side.GetItemCount():
+                side.Add(wx.StaticLine(root), 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
+            side.Add(content, 0, flag | wx.LEFT | wx.RIGHT | wx.TOP, 6)
+            text = wx.StaticText(root, label=label.upper())
+            text.SetFont(tiny)
+            text.SetForegroundColour(grey)
+            side.Add(text, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP | wx.BOTTOM, 3)
 
         finish_text = "Update group" if editing else "Finish sketch"
-        finish = wx.BitmapButton(root, bitmap=check_bitmap(), style=wx.BORDER_NONE)
+        finish = wx.BitmapButton(root, bitmap=check_bitmap(ICON), style=wx.BORDER_NONE)
         finish.SetLabel(finish_text)  # for screen readers
         finish.SetToolTip(f"{finish_text}: put the sketch on the board as a group and close")
         finish.Bind(wx.EVT_BUTTON, lambda e: self.finish())
-        side.Add(finish, 0, wx.LEFT | wx.TOP, 8)
-        caption("Group")
-        self.name = wx.TextCtrl(root, value=name or "outline", size=(150, -1))
-        self.name.SetFont(small)
+        segment("Update" if editing else "Finish", finish)
+        self.name = wx.TextCtrl(root, value=name or "outline", size=(96, -1))
+        self.name.SetWindowVariant(wx.WINDOW_VARIANT_SMALL)
         self.name.SetToolTip("Name of the group the sketch becomes on the board")
-        side.Add(self.name, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
-        caption("Layer")
+        segment("Group", self.name, wx.EXPAND)
         row = wx.BoxSizer(wx.HORIZONTAL)
-        self.layer = wx.BitmapButton(root, bitmap=swatch(self.layer_colours[layer_index], 22), style=wx.BORDER_NONE)
+        self.layer = wx.BitmapButton(root, bitmap=swatch(self.layer_colours[layer_index], 14), style=wx.BORDER_NONE)
         self.layer.SetToolTip("Board layer the edges are put on. Click to change it.")
         self.layer.Bind(wx.EVT_BUTTON, self.on_layer)
         row.Add(self.layer, 0, wx.ALIGN_CENTER_VERTICAL)
         self.layer_text = wx.StaticText(root, label=self.layers[layer_index])
         self.layer_text.SetFont(small)
         self.layer_text.Bind(wx.EVT_LEFT_UP, self.on_layer)
-        row.Add(self.layer_text, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 8)
-        side.Add(row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        row.Add(self.layer_text, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 5)
+        segment("Layer", row)
         self.canvas.edge = self.layer_colours[layer_index]
 
         # the bottom row: the value box and the hint, then read-outs and settings like KiCad's status bar
@@ -753,8 +756,10 @@ class SketchFrame(wx.Frame):
         menu.Destroy()
         if chosen:
             self.layer_index = chosen[0]
-            self.layer.SetBitmap(swatch(self.layer_colours[self.layer_index], 22))
+            self.layer.SetBitmap(swatch(self.layer_colours[self.layer_index], 14))
             self.layer_text.SetLabel(self.layers[self.layer_index])
+            self.layer_text.GetContainingSizer().Layout()
+            self.Layout()
             self.canvas.edge = self.layer_colours[self.layer_index]
         self.canvas.SetFocus()
         self.refresh()
