@@ -102,3 +102,26 @@ def bring_to_front() -> None:
         send(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
     except Exception:
         pass
+
+
+def hide_from_dock() -> None:
+    """On macOS, keep a background helper out of the Dock and the app switcher."""
+    import sys
+
+    if sys.platform != "darwin":
+        return
+    try:
+        import ctypes
+        import ctypes.util
+
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.sel_registerName.restype = ctypes.c_void_p
+        send = objc.objc_msgSend
+        send.restype = ctypes.c_void_p
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        app = send(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        send.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long]
+        send(app, objc.sel_registerName(b"setActivationPolicy:"), 1)  # accessory
+    except Exception:
+        pass

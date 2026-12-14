@@ -394,10 +394,10 @@ class Controller:
             return None
         # the edge under the pointer; where it shares a corner with the first edge, the other one
         closest = min(near)[0]
-        lines = [n for n in near if n[0] <= closest + TOL and n[1] != self._first[0] and isinstance(sk.shapes[n[1]], Line)]
-        if not lines:
+        others = [n for n in near if n[0] <= closest + TOL and n[1] != self._first[0]]
+        if not others:
             return None
-        return self._first[0], min(lines)[1], self._first[1], raw, None
+        return self._first[0], min(others)[1], self._first[1], raw, None
 
     def _corner_result(self, raw: Point) -> Optional[Tuple[int, int, List[Shape]]]:
         pick = self._corner_pick(raw)
@@ -419,15 +419,13 @@ class Controller:
             return
         hit = sk.pick(raw, self.tol)
         if self._corner_pick(raw) is not None:
-            self.message = f"Those two lines are parallel or too short for the {word}."
+            self.message = f"Those two edges never meet, or are too short for the {word}."
             self._first = None
             self.selection.clear()
         elif hit is None:
             self._first = None
             self.selection.clear()
-            self.message = "Click a straight edge, then the edge it should join, or click a corner."
-        elif not isinstance(sk.shapes[hit], Line):
-            self.message = "Only straight edges can be filleted or chamfered."
+            self.message = "Click an edge, then the edge it should join, or click a corner."
         elif self._first is not None and hit == self._first[0]:
             self._first = None
             self.selection.clear()

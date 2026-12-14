@@ -162,3 +162,123 @@ def test_set_radius_keeps_the_board_item_of_the_shape():
     sk = Sketch([Arc.circle((0.0, 0.0), 5 * MM, "c1"), Arc.from_3pt((0.0, 0.0), (5 * MM, 5 * MM), (10 * MM, 0.0), "a1")])
     assert sk.set_radius(0, 7 * MM) and sk.set_radius(1, 8 * MM)
     assert [s.ref for s in sk.shapes] == ["c1", "a1"]
+
+
+def _tangent_at(s, p):
+    """Unit direction of ``s`` at its end ``p``, pointing away from the shape."""
+    end = 0 if dist(s.start, p) < dist(s.end, p) else 1
+    a, b = (s.point_at(0.001), s.point_at(0.0)) if end == 0 else (s.point_at(0.999), s.point_at(1.0))
+    d = dist(a, b)
+    return ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+
+
+def _smooth_corner(shapes):
+    """The last shape is a fillet arc whose two ends continue the other two shapes without a kink."""
+    arc = shapes[-1]
+    for p in (arc.start, arc.end):
+        other = [s for s in shapes[:-1] if min(dist(s.start, p), dist(s.end, p)) < 10]
+        assert len(other) == 1
+        u, v = _tangent_at(other[0], p), _tangent_at(arc, p)
+        assert abs(u[0] * v[0] + u[1] * v[1] + 1) < 1e-3  # opposite directions: one flows into the other
+
+
+def test_fillet_between_a_line_and_an_arc():
+    k = 10 * math.sqrt(0.5)
+    line = Line((0, 0), (20 * MM, 0))
+    arc = Arc.from_3pt((20 * MM, 0), ((20 + k) * MM, (10 - k) * MM), (30 * MM, 10 * MM))  # quarter circle around (20, 10)
+    sk = Sketch([line, arc])
+    at = (20 * MM, 0)
+    out = sk.fillet_shapes(0, 1, at, at, 2 * MM, at)
+    assert out is None  # already tangent there: no corner to round
+
+    arc = Arc.from_3pt((20 * MM, 0), (23 * MM, 7 * MM), (30 * MM, 10 * MM))  # bulges the other way: a sharp corner
+    sk = Sketch([line, arc])
+    assert not sk.fillet_at(at, 50 * MM, MM)  # the line is too short for that radius
+    assert sk.fillet_at(at, 2 * MM, MM)
+    assert len(sk.shapes) == 3 and abs(sk.shapes[-1].r - 2 * MM) < 10
+    assert sk.shapes[0].length < 20 * MM
+    _smooth_corner(sk.shapes)
+
+
+def test_fillet_between_two_arcs():
+    a = Arc.from_3pt((0, 0), (5 * MM, -5 * MM), (10 * MM, 0))
+    b = Arc.from_3pt((10 * MM, 0), (15 * MM, -5 * MM), (20 * MM, 0))
+    sk = Sketch([a, b])
+    at = (10 * MM, 0)
+    assert sk.fillet_at(at, 1 * MM, MM)
+    assert len(sk.shapes) == 3 and abs(sk.shapes[-1].r - 1 * MM) < 10
+    _smooth_corner(sk.shapes)
+
+
+def test_fillet_a_line_into_a_circle_leaves_the_circle_whole():
+    circle = Arc.circle((0, 0), 10 * MM)
+    line = Line((0, 0), (30 * MM, 0))
+    sk = Sketch([circle, line])
+    out = sk.fillet_shapes(0, 1, (7 * MM, 7 * MM), (20 * MM, 0), 2 * MM)
+    assert out is not None and out[0] == circle
+    assert out[1].length < 20 * MM and min(out[1].a[0], out[1].b[0]) > 10 * MM  # the part outside is kept
+    assert out[2].mid[1] > 0  # on the side of the line that was clicked
+
+
+def test_chamfer_between_a_line_and_an_arc():
+    line = Line((0, 0), (20 * MM, 0))
+    arc = Arc.from_3pt((20 * MM, 0), (23 * MM, 7 * MM), (30 * MM, 10 * MM))
+    sk = Sketch([line, arc])
+    assert sk.chamfer_at((20 * MM, 0), 3 * MM, MM)
+    cut = sk.shapes[-1]
+    assert isinstance(cut, Line) and len(sk.shapes) == 3
+    assert abs(sk.shapes[0].length - 17 * MM) < 10 and abs(sk.shapes[1].length - (arc.length - 3 * MM)) < 10
+
+
+def test_chamfer_is_refused_on_a_full_circle():
+    sk = Sketch([Arc.circle((0, 0), 10 * MM), Line((0, 0), (30 * MM, 0))])
+    assert sk.chamfer_shapes(0, 1, (7 * MM, 7 * MM), (20 * MM, 0), 2 * MM) is None
+
+
+def test_edit_button_only_reacts_to_sketch_groups():
+    pytest.importorskip("kipy")
+    from qol_kicad.edit_button import is_sketch_name
+
+    assert is_sketch_name("QOL sketch: outline")
+    assert not is_sketch_name("Some other group") and not is_sketch_name("") and not is_sketch_name(None)
+
+
+def test_curved_fillets_never_double_back():
+    import random
+
+    rnd = random.Random(7)
+    made = 0
+    for _ in range(400):
+        at = (0.0, 0.0)
+
+        def edge():
+            far = (rnd.uniform(-30, 30) * MM, rnd.uniform(-30, 30) * MM)
+            if rnd.random() < 0.4:
+                return Line(at, far)
+            mid = (far[0] / 2 + rnd.uniform(-8, 8) * MM, far[1] / 2 + rnd.uniform(-8, 8) * MM)
+            return Arc.from_3pt(at, mid, far)
+
+        try:
+            a, b = edge(), edge()
+        except Exception:
+            continue
+        if isinstance(a, Line) and isinstance(b, Line):
+            continue
+        out = Sketch([a, b]).fillet_shapes(0, 1, at, at, rnd.uniform(0.5, 6) * MM, at)
+        if out is not None:
+            made += 1
+            _smooth_corner(out)
+    assert made > 50
+
+
+def test_half_turn_fillet_works_whichever_edge_is_picked_first():
+    # a 2 mm fillet touches the line at (0, 10) and the arc at (4, 10), where they run side by side
+    line = Line((0, 0), (0, 20 * MM))
+    k = math.radians(127)
+    arc = Arc.from_3pt((14 * MM, 0), (4 * MM, 10 * MM), ((14 + 10 * math.cos(k)) * MM, (10 + 10 * math.sin(k)) * MM))
+    click = (2 * MM, 8 * MM)
+    for a, b in ((line, arc), (arc, line)):
+        out = Sketch([a, b])._fillet_curved(a, b, (0, 0), click, click, 2 * MM)
+        assert out is not None and abs(abs(out[-1].sweep) - math.pi) < 1e-6
+        assert out[-1].mid[1] < 10 * MM  # round the bottom, away from the kept parts
+        _smooth_corner(out)
