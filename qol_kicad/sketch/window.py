@@ -317,8 +317,10 @@ class ToolBar(wx.Window):
         size = (BAR, -1) if vertical else (-1, BAR)
         super().__init__(parent, size=size, style=wx.FULL_REPAINT_ON_RESIZE | wx.WANTS_CHARS)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetMinSize(size)
         self.groups, self.on_click, self.vertical = groups, on_click, vertical
+        cells = self._layout()[0]
+        length = max(c[2 if vertical else 1] for c in cells) + CELL + 4
+        self.SetMinSize((BAR, length) if vertical else (length, BAR))  # the window never clips a button
         self.active: set = set()
         self.tips: dict = {}
         self.labels: dict = {}  # name -> (label, key), for the lists
@@ -615,6 +617,7 @@ class SketchFrame(wx.Frame):
         outer.Add(middle, 1, wx.EXPAND)
         outer.Add(bottom, 0, wx.EXPAND)
         root.SetSizer(outer)
+        self.SetMinClientSize(outer.GetMinSize())
 
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
         self.Bind(wx.EVT_CLOSE, self.on_close)
