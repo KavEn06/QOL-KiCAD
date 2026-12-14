@@ -86,6 +86,28 @@ def mirror_shape(s: Shape, a: Point, b: Point) -> Shape:
     return replace(out, construction=s.construction)
 
 
+def rotate_shape(s: Shape, c: Point, angle: float) -> Shape:
+    """Turn ``s`` about ``c`` by ``angle`` radians (positive is clockwise on screen, y points down)."""
+    co, si = math.cos(angle), math.sin(angle)
+
+    def r(p: Point) -> Point:
+        x, y = p[0] - c[0], p[1] - c[1]
+        return (c[0] + x * co - y * si, c[1] + x * si + y * co)
+
+    if isinstance(s, Line):
+        return replace(s, a=r(s.a), b=r(s.b))
+    return replace(s, c=r(s.c), a0=s.a0 + angle)
+
+
+def scale_shape(s: Shape, c: Point, k: float) -> Shape:
+    def z(p: Point) -> Point:
+        return (c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k)
+
+    if isinstance(s, Line):
+        return replace(s, a=z(s.a), b=z(s.b))
+    return replace(s, c=z(s.c), r=s.r * k)
+
+
 def tangent_arc(prev: Shape, end: int, to: Point) -> Optional[Shape]:
     """Arc leaving ``prev`` at one of its ends, tangent to it, and ending at ``to``."""
     start = end_of(prev, end)
@@ -357,6 +379,118 @@ class Sketch:
         if after is not None and after < 1 - eps:
             pieces.append(s.sub(after, 1.0))
         self.shapes[i : i + 1] = pieces
+        return True
+
+    def break_at(self, p: Point, tol: float) -> bool:
+        """Split the edge under ``p`` at the nearest crossing on each side, or at ``p`` if nothing crosses it."""
+        i = self.pick(p, tol)
+        if i is None:
+            return False
+        s = self.shapes[i]
+        u = param_of(s, nearest_on(s, p), TOL)
+        if u is None:
+            return False
+        cuts = self._cut_params(i)
+        if s.closed:
+            cuts = sorted({round(t % 1.0, 12) for t in cuts})
+            if len(cuts) < 2:
+                return False
+            ring = cuts + [cuts[0] + 1.0]
+            self.shapes[i : i + 1] = [
+                replace(s, a0=s.a0 + s.sweep * t0, sweep=s.sweep * (t1 - t0)) for t0, t1 in zip(ring, ring[1:])
+            ]
+            return True
+        eps = TOL / max(s.length, 1.0)
+        inner = [t for t in cuts if eps < t < 1 - eps]
+        before = max((t for t in inner if t <= u + eps), default=None)  # a crossing under the click counts
+        after = min((t for t in inner if t >= u - eps), default=None)
+        if before is not None and after is not None and abs(after - before) <= 2 * eps:
+            after = None  # one crossing under the click, found twice with rounding noise
+        at = sorted(t for t in (before, after) if t is not None) or [u]
+        at = [t for t in at if eps < t < 1 - eps]
+        if not at:
+            return False
+        marks = [0.0] + at + [1.0]
+        self.shapes[i : i + 1] = [s.sub(t0, t1) for t0, t1 in zip(marks, marks[1:])]
+        return True
+
+    # -- constraints, applied once: the edge is moved now and nothing is remembered ------
+    def _turn(self, i: int, d: Point, near: Point, ref: Optional[int] = None) -> bool:
+        """Point line ``i`` along ``d`` keeping its length. The end nearer ``near`` moves; joined ends follow.
+
+        An end joined to edge ``ref`` stays put, so the edge being matched is not changed.
+        """
+        s = self.shapes[i]
+        if not isinstance(s, Line) or s.length <= TOL:
+            return False
+        end = 0 if dist(s.a, near) < dist(s.b, near) else 1
+        if ref is not None:
+            r = self.shapes[ref]
+            held = [k for k in (0, 1) if any(dist(end_of(s, k), q) <= TOL for q in (r.start, r.end))]
+            if len(held) == 2:
+                return False
+            if held:
+                end = 1 - held[0]
+        pivot, old = end_of(s, 1 - end), end_of(s, end)
+        if (old[0] - pivot[0]) * d[0] + (old[1] - pivot[1]) * d[1] < 0:
+            d = (-d[0], -d[1])
+        to = (pivot[0] + d[0] * s.length, pivot[1] + d[1] * s.length)
+        if dist(to, old) > TOL:
+            self.shapes = self.dragged_from(self.shapes, old, to)
+        return True
+
+    def make_level(self, i: int, near: Point) -> bool:
+        """Make a line horizontal or vertical, whichever is closer."""
+        s = self.shapes[i]
+        if not isinstance(s, Line):
+            return False
+        flat = abs(s.b[0] - s.a[0]) >= abs(s.b[1] - s.a[1])
+        return self._turn(i, (1.0, 0.0) if flat else (0.0, 1.0), near)
+
+    def make_parallel(self, ref: int, i: int, near: Point, square: bool = False) -> bool:
+        """Turn line ``i`` parallel (or, with ``square``, perpendicular) to line ``ref``."""
+        r = self.shapes[ref]
+        if ref == i or not isinstance(r, Line) or r.length <= TOL:
+            return False
+        d = ((r.b[0] - r.a[0]) / r.length, (r.b[1] - r.a[1]) / r.length)
+        return self._turn(i, (-d[1], d[0]) if square else d, near, ref)
+
+    def make_equal(self, ref: int, i: int) -> bool:
+        """Give line ``i`` the length of line ``ref``, or arc ``i`` the radius of arc ``ref``."""
+        r, s = self.shapes[ref], self.shapes[i]
+        if ref == i:
+            return False
+        if isinstance(r, Line) and isinstance(s, Line):
+            return self.set_length(i, r.length)
+        if isinstance(r, Arc) and isinstance(s, Arc):
+            return self.set_radius(i, r.r)
+        return False
+
+    def make_collinear(self, ref: int, i: int) -> bool:
+        """Move line ``i`` onto the line through ``ref``; joined ends follow."""
+        r, s = self.shapes[ref], self.shapes[i]
+        if ref == i or not isinstance(r, Line) or not isinstance(s, Line) or r.length <= TOL:
+            return False
+        d = ((r.b[0] - r.a[0]) / r.length, (r.b[1] - r.a[1]) / r.length)
+
+        def onto(p: Point) -> Point:
+            t = (p[0] - r.a[0]) * d[0] + (p[1] - r.a[1]) * d[1]
+            return (r.a[0] + d[0] * t, r.a[1] + d[1] * t)
+
+        a, b = onto(s.a), onto(s.b)
+        if dist(a, b) <= TOL:  # at a right angle: turn it about its middle instead
+            m, h = onto(((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2)), s.length / 2
+            a, b = (m[0] - d[0] * h, m[1] - d[1] * h), (m[0] + d[0] * h, m[1] + d[1] * h)
+        out = self.dragged_from(self.shapes, s.a, a)
+        self.shapes = self.dragged_from(out, s.b, b)
+        return True
+
+    def make_concentric(self, ref: int, i: int) -> bool:
+        """Move arc or circle ``i`` so it shares its centre with ``ref``; joined ends follow."""
+        r, s = self.shapes[ref], self.shapes[i]
+        if ref == i or not isinstance(r, Arc) or not isinstance(s, Arc):
+            return False
+        self.shapes = self.moved_from(self.shapes, [i], r.c[0] - s.c[0], r.c[1] - s.c[1])
         return True
 
     def extend_at(self, p: Point, tol: float) -> bool:
