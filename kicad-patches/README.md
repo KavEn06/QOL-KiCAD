@@ -7,8 +7,10 @@ keep their included angle (not their tangency). Locked shapes and other layers n
 
 Patch `0004` adds a rotate handle to the PCB Editor canvas: select anything (one item or several)
 and a round handle appears on a short stalk above the selection. Drag it to turn the selection
-around its centre (a lone footprint turns around its anchor) in 15° steps, or freely with Shift
-held. The angle shows by the pointer and one drag is one undo step. Locked items get the handle
+around its centre (a lone footprint turns around its anchor) to any angle. The
+circle through the point where the handle was grabbed is drawn while dragging: with the pointer
+inside it the selection turns freely, outside it the angle snaps to 15° steps. The angle shows above
+the circle and one drag is one undo step. Locked items get the handle
 only with Override locks on. `R` and the Properties angle are unchanged.
 Reference images only turn by quarter turns, so they jump 90° at a time under the handle. A rectangle
 released at an angle that is not a quarter turn becomes a polygon, as with KiCad's own Rotate; released
