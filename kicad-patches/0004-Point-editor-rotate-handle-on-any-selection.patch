@@ -1,16 +1,16 @@
-From 455265803b0f03d37c745515f54d43d650b5994c Mon Sep 17 00:00:00 2001
+From 9de710d7828d7158d6aa73c1823a2e4cf182d268 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
 Subject: [PATCH] Point editor: rotate handle on any selection
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 502 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.cpp | 504 +++++++++++++++++++++++++++++-
  pcbnew/tools/pcb_point_editor.h   |  14 +
- 2 files changed, 514 insertions(+), 2 deletions(-)
+ 2 files changed, 516 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..25bfa0d1 100644
+index 32991895..016567c9 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -27,7 +27,7 @@ index 32991895..25bfa0d1 100644
  #include <confirm.h>
  #include <tool/tool_manager.h>
  #include <tool/point_editor_behavior.h>
-@@ -221,6 +223,159 @@ private:
+@@ -221,6 +223,161 @@ private:
  };
  
  
@@ -159,8 +159,10 @@ index 32991895..25bfa0d1 100644
 +            wxArrayString strings;
 +            strings.push_back( m_label );
 +
-+            // Above the top of the ring, roughly centred
-+            VECTOR2D anchor( m_center.x - std::abs( aView->ToWorld( 40 ) ), m_center.y - m_ring );
++            // Above the top of the ring, roughly centred, but never above the top of the view
++            double   margin = std::abs( aView->ToWorld( 40 ) );
++            VECTOR2D anchor( m_center.x - margin,
++                             std::max( m_center.y - m_ring, aView->GetViewport().GetTop() + margin ) );
 +
 +            KIGFX::PREVIEW::DrawTextNextToCursor( aView, anchor, VECTOR2D( -1, 1 ), strings,
 +                                                  aLayer == LAYER_SELECT_OVERLAY );
@@ -187,7 +189,7 @@ index 32991895..25bfa0d1 100644
  class RECTANGLE_POINT_EDIT_BEHAVIOR : public POINT_EDIT_BEHAVIOR
  {
  public:
-@@ -1824,6 +1979,7 @@ PCB_POINT_EDITOR::PCB_POINT_EDITOR() :
+@@ -1824,6 +1981,7 @@ PCB_POINT_EDITOR::PCB_POINT_EDITOR() :
          m_radiusHelper( nullptr ),
          m_altConstrainer( VECTOR2I( 0, 0 ) ),
          m_inPointEditorTool( false ),
@@ -195,7 +197,7 @@ index 32991895..25bfa0d1 100644
          m_angleSnapPos( VECTOR2I( 0, 0 ) ),
          m_stickyDisplacement( VECTOR2I( 0, 0 ) ),
          m_angleSnapActive( false )
-@@ -1844,8 +2000,12 @@ void PCB_POINT_EDITOR::Reset( RESET_REASON aReason )
+@@ -1844,8 +2002,12 @@ void PCB_POINT_EDITOR::Reset( RESET_REASON aReason )
  
          if( view->HasItem( &m_preview ) )
              view->Remove( &m_preview );
@@ -208,7 +210,7 @@ index 32991895..25bfa0d1 100644
      m_angleItem.reset();
      m_editPoints.reset();
      m_altConstraint.reset();
-@@ -2249,7 +2409,7 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2249,7 +2411,7 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          }
          else
          {
@@ -217,7 +219,7 @@ index 32991895..25bfa0d1 100644
          }
      }
      else
-@@ -2258,8 +2418,17 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2258,8 +2420,17 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          m_editPoints = makePoints( item );
      }
  
@@ -236,7 +238,7 @@ index 32991895..25bfa0d1 100644
  
      PCB_SHAPE* graphicItem = dynamic_cast<PCB_SHAPE*>( item );
  
-@@ -2281,6 +2450,13 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2281,6 +2452,13 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
      if( m_angleItem )
          getView()->Add( m_angleItem.get() );
  
@@ -250,7 +252,7 @@ index 32991895..25bfa0d1 100644
      setEditedPoint( nullptr );
      updateEditedPoint( aEvent );
      bool inDrag = false;
-@@ -2344,6 +2520,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2344,6 +2522,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          if( !inDrag )
              updateEditedPoint( *evt );
  
@@ -279,7 +281,7 @@ index 32991895..25bfa0d1 100644
          if( prevHover != m_hoveredPoint )
          {
              getView()->Update( m_editPoints.get() );
-@@ -2852,6 +3050,14 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2852,6 +3052,14 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
      if( getView()->HasItem( &m_preview ) )
          getView()->Remove( &m_preview );
  
@@ -294,7 +296,7 @@ index 32991895..25bfa0d1 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3196,300 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3198,300 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
