@@ -1,16 +1,16 @@
-From 2f8e6d618aea4ccc7a0676dad0976b7037db3f24 Mon Sep 17 00:00:00 2001
+From 194026ee45759e56537bc731ad876f4a4f0fe275 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
 Subject: [PATCH] x
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 463 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.cpp | 477 +++++++++++++++++++++++++++++-
  pcbnew/tools/pcb_point_editor.h   |  14 +
- 2 files changed, 475 insertions(+), 2 deletions(-)
+ 2 files changed, 489 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..e80571d7 100644
+index 32991895..dd37af50 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -275,7 +275,7 @@ index 32991895..e80571d7 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3177,280 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3177,294 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
@@ -481,7 +481,21 @@ index 32991895..e80571d7 100644
 +                                    aItem->Rotate( center, step );
 +                                }
 +
-+                                aItem->Normalize();
++                                // Normalize() turns a polygon with a rectangular outline back
++                                // into a rectangle, which would drop its cutouts
++                                bool hasCutouts = false;
++
++                                if( aItem->Type() == PCB_SHAPE_T )
++                                {
++                                    PCB_SHAPE* shape = static_cast<PCB_SHAPE*>( aItem );
++
++                                    hasCutouts = shape->GetShape() == SHAPE_T::POLY
++                                                 && shape->GetPolyShape().OutlineCount() == 1
++                                                 && shape->GetPolyShape().HoleCount( 0 ) > 0;
++                                }
++
++                                if( !hasCutouts )
++                                    aItem->Normalize();
 +
 +                                if( aItem->Type() == PCB_FOOTPRINT_T )
 +                                    static_cast<FOOTPRINT*>( aItem )->InvalidateComponentClassCache();
