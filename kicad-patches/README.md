@@ -10,6 +10,8 @@ and a round handle appears on a short stalk above the selection. Drag it to turn
 around its centre (a lone footprint turns around its anchor) in 15° steps, or freely with Shift
 held. The angle shows by the pointer and one drag is one undo step. Locked items get the handle
 only with Override locks on. `R` and the Properties angle are unchanged.
+Reference images only turn by quarter turns, so they jump 90° at a time under the handle. A rectangle
+turned to an angle that is not a quarter turn becomes a polygon, as with KiCad's own Rotate.
 
 Patches `0001`-`0003` tested on Linux (Ubuntu 22.04), on macOS 26 (Apple Silicon; the macOS build targets macOS 15 and later),
 and on Windows x64 (built and GUI-tested on Windows Server 2022, build 20348).

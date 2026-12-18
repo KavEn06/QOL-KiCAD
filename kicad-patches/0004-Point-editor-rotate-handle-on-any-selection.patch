@@ -1,16 +1,16 @@
-From cad4b5dab50c668f05ad3e7f2f8f6d329d5bfd90 Mon Sep 17 00:00:00 2001
+From bdb7738e173fa8ee5af401cea473f51138a2a40f Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
 Subject: [PATCH] x
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 430 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.cpp | 431 +++++++++++++++++++++++++++++-
  pcbnew/tools/pcb_point_editor.h   |  14 +
- 2 files changed, 442 insertions(+), 2 deletions(-)
+ 2 files changed, 443 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..0e2fe94e 100644
+index 32991895..2f000ced 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -275,7 +275,7 @@ index 32991895..0e2fe94e 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3177,247 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3177,248 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
@@ -393,6 +393,7 @@ index 32991895..0e2fe94e 100644
 +    VECTOR2I grab = aOrigin == center ? center + VECTOR2I( 0, -1 ) : aOrigin;
 +    double   startAngle = EDA_ANGLE( VECTOR2D( grab - center ) ).AsDegrees();
 +    double   applied = 0.0;
++    double   appliedQuarters = 0.0;
 +
 +    auto updateView =
 +            [&]( BOARD_ITEM* aItem )
@@ -435,36 +436,38 @@ index 32991895..0e2fe94e 100644
 +                else
 +                    total = std::round( total / SNAP_STEP ) * SNAP_STEP;
 +
-+                if( total != applied )
++                // Reference images only turn by quarter turns
++                double quarters = std::round( total / 90.0 ) * 90.0;
++
++                if( total != applied || quarters != appliedQuarters )
 +                {
-+                    // Always turn the original items by the whole angle: items such as images,
-+                    // orthogonal dimensions and rectangles only turn cleanly by quarter turns
-+                    if( !commit.Empty() )
-+                        commit.Revert();
++                    EDA_ANGLE step( total - applied, DEGREES_T );
++                    EDA_ANGLE quarterStep( quarters - appliedQuarters, DEGREES_T );
 +
-+                    if( total != 0.0 )
++                    for( EDA_ITEM* selItem : selection )
 +                    {
-+                        EDA_ANGLE angle( total, DEGREES_T );
++                        if( !selItem->IsBOARD_ITEM() )
++                            continue;
 +
-+                        for( EDA_ITEM* selItem : selection )
-+                        {
-+                            if( !selItem->IsBOARD_ITEM() )
-+                                continue;
++                        BOARD_ITEM*      boardItem = static_cast<BOARD_ITEM*>( selItem );
++                        const EDA_ANGLE& turn = boardItem->Type() == PCB_REFERENCE_IMAGE_T ? quarterStep
++                                                                                           : step;
 +
-+                            BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
++                        if( turn.IsZero() )
++                            continue;
 +
-+                            commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
-+                            boardItem->Rotate( center, angle );
-+                            boardItem->Normalize();
++                        commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
++                        boardItem->Rotate( center, turn );
++                        boardItem->Normalize();
 +
-+                            if( boardItem->Type() == PCB_FOOTPRINT_T )
-+                                static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
++                        if( boardItem->Type() == PCB_FOOTPRINT_T )
++                            static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
 +
-+                            updateView( boardItem );
-+                        }
++                        updateView( boardItem );
 +                    }
 +
 +                    applied = total;
++                    appliedQuarters = quarters;
 +                }
 +
 +                // Show the angle the way the Rotate action counts it on screen
@@ -487,8 +490,6 @@ index 32991895..0e2fe94e 100644
 +        }
 +        else if( evt->IsMouseUp( BUT_LEFT ) )
 +        {
-+            turnTo( controls->GetMousePosition(), evt->Modifier( MD_SHIFT ) );
-+
 +            if( !commit.Empty() )
 +                commit.Push( _( "Rotate" ) );
 +
