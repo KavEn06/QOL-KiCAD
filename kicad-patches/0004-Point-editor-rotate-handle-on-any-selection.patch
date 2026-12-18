@@ -1,16 +1,16 @@
-From 980317aaf113664aa47a1f156836d736eab40b66 Mon Sep 17 00:00:00 2001
+From 2f8e6d618aea4ccc7a0676dad0976b7037db3f24 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
 Subject: [PATCH] x
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 449 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.cpp | 463 +++++++++++++++++++++++++++++-
  pcbnew/tools/pcb_point_editor.h   |  14 +
- 2 files changed, 461 insertions(+), 2 deletions(-)
+ 2 files changed, 475 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..06d1483e 100644
+index 32991895..e80571d7 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -275,7 +275,7 @@ index 32991895..06d1483e 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3177,266 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3177,280 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
@@ -449,6 +449,44 @@ index 32991895..06d1483e 100644
 +                    EDA_ANGLE step( total - applied, DEGREES_T );
 +                    EDA_ANGLE whole( total, DEGREES_T );
 +
++                    std::function<void( BOARD_ITEM* )> turn =
++                            [&]( BOARD_ITEM* aItem )
++                            {
++                                // A group has no geometry of its own, so turn its members
++                                if( aItem->Type() == PCB_GROUP_T )
++                                {
++                                    for( BOARD_ITEM* member : static_cast<PCB_GROUP*>( aItem )->GetBoardItems() )
++                                        turn( member );
++
++                                    return;
++                                }
++
++                                if( turnsFromOriginal( aItem ) )
++                                {
++                                    // These only turn cleanly by quarter turns, so a quarter turn
++                                    // made of smaller steps would spoil them: turn the original
++                                    std::unique_ptr<BOARD_ITEM>& original = originals[aItem];
++
++                                    if( !original )
++                                        original.reset( static_cast<BOARD_ITEM*>( aItem->Clone() ) );
++
++                                    std::unique_ptr<BOARD_ITEM> image(
++                                            static_cast<BOARD_ITEM*>( original->Clone() ) );
++
++                                    aItem->SwapItemData( image.get() );
++                                    aItem->Rotate( center, whole );
++                                }
++                                else
++                                {
++                                    aItem->Rotate( center, step );
++                                }
++
++                                aItem->Normalize();
++
++                                if( aItem->Type() == PCB_FOOTPRINT_T )
++                                    static_cast<FOOTPRINT*>( aItem )->InvalidateComponentClassCache();
++                            };
++
 +                    for( EDA_ITEM* selItem : selection )
 +                    {
 +                        if( !selItem->IsBOARD_ITEM() )
@@ -457,31 +495,7 @@ index 32991895..06d1483e 100644
 +                        BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
 +
 +                        commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
-+
-+                        if( turnsFromOriginal( boardItem ) )
-+                        {
-+                            // These only turn cleanly by quarter turns, so a quarter turn made
-+                            // of smaller steps would spoil them: turn the original each time
-+                            std::unique_ptr<BOARD_ITEM>& original = originals[boardItem];
-+
-+                            if( !original )
-+                                original.reset( static_cast<BOARD_ITEM*>( boardItem->Clone() ) );
-+
-+                            std::unique_ptr<BOARD_ITEM> image( static_cast<BOARD_ITEM*>( original->Clone() ) );
-+
-+                            boardItem->SwapItemData( image.get() );
-+                            boardItem->Rotate( center, whole );
-+                        }
-+                        else
-+                        {
-+                            boardItem->Rotate( center, step );
-+                        }
-+
-+                        boardItem->Normalize();
-+
-+                        if( boardItem->Type() == PCB_FOOTPRINT_T )
-+                            static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
-+
++                        turn( boardItem );
 +                        updateView( boardItem );
 +                    }
 +
