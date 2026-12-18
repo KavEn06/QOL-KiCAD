@@ -1,21 +1,16 @@
-From 2c651076a26f065345f5b7d0baff16a367f92b46 Mon Sep 17 00:00:00 2001
+From cad4b5dab50c668f05ad3e7f2f8f6d329d5bfd90 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
-Subject: [PATCH] Point editor: rotate handle on any selection
-
-A round handle on a short stalk above the selection turns it around its
-centre (a lone footprint turns around its anchor). Steps of 15 degrees,
-free with Shift, the angle shown by the pointer, one undo step per drag.
-Works for one item or several; locked items need Override locks.
+Subject: [PATCH] x
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 400 +++++++++++++++++++++++++++++-
- pcbnew/tools/pcb_point_editor.h   |  14 ++
- 2 files changed, 412 insertions(+), 2 deletions(-)
+ pcbnew/tools/pcb_point_editor.cpp | 430 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.h   |  14 +
+ 2 files changed, 442 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..968a217a 100644
+index 32991895..0e2fe94e 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -280,7 +275,7 @@ index 32991895..968a217a 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3177,217 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3177,247 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
@@ -301,6 +296,21 @@ index 32991895..968a217a 100644
 +
 +        if( boardItem->IsLocked() && !overrideLocks )
 +            return false;
++
++        if( boardItem->Type() == PCB_GROUP_T && !overrideLocks )
++        {
++            bool lockedMember = false;
++
++            boardItem->RunOnChildren(
++                    [&]( BOARD_ITEM* aChild )
++                    {
++                        lockedMember |= aChild->IsLocked();
++                    },
++                    RECURSE_MODE::RECURSE );
++
++            if( lockedMember )
++                return false;
++        }
 +
 +        switch( boardItem->Type() )
 +        {
@@ -405,65 +415,80 @@ index 32991895..968a217a 100644
 +    controls->SetAutoPan( true );
 +    controls->ForceCursorPosition( false );
 +
++    auto turnTo =
++            [&]( const VECTOR2I& pos, bool aFree )
++            {
++                if( pos == center )
++                    return;
++
++                // World angles grow clockwise on screen, rotations counter-clockwise
++                double total = startAngle - EDA_ANGLE( VECTOR2D( pos - center ) ).AsDegrees();
++
++                while( total > 180.0 )
++                    total -= 360.0;
++
++                while( total <= -180.0 )
++                    total += 360.0;
++
++                if( aFree )
++                    total = std::round( total * 10.0 ) / 10.0;
++                else
++                    total = std::round( total / SNAP_STEP ) * SNAP_STEP;
++
++                if( total != applied )
++                {
++                    // Always turn the original items by the whole angle: items such as images,
++                    // orthogonal dimensions and rectangles only turn cleanly by quarter turns
++                    if( !commit.Empty() )
++                        commit.Revert();
++
++                    if( total != 0.0 )
++                    {
++                        EDA_ANGLE angle( total, DEGREES_T );
++
++                        for( EDA_ITEM* selItem : selection )
++                        {
++                            if( !selItem->IsBOARD_ITEM() )
++                                continue;
++
++                            BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
++
++                            commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
++                            boardItem->Rotate( center, angle );
++                            boardItem->Normalize();
++
++                            if( boardItem->Type() == PCB_FOOTPRINT_T )
++                                static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
++
++                            updateView( boardItem );
++                        }
++                    }
++
++                    applied = total;
++                }
++
++                // Show the angle the way the Rotate action counts it on screen
++                double shown = getView()->GetGAL()->IsFlippedX() ? -applied : applied;
++
++                m_rotateHandle->Turn( EDA_ANGLE( applied, DEGREES_T ), pos );
++                m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), shown == 0.0 ? 0.0 : shown ) );
++                getView()->Update( m_rotateHandle.get() );
++                updatePoints();
++            };
++
++    // The drag event that started this already moved the pointer
++    turnTo( controls->GetMousePosition(), wxGetKeyState( WXK_SHIFT ) );
++
 +    while( TOOL_EVENT* evt = Wait() )
 +    {
 +        if( evt->IsDrag( BUT_LEFT ) || evt->IsMotion() )
 +        {
-+            VECTOR2I pos = controls->GetMousePosition();
-+
-+            if( pos == center )
-+                continue;
-+
-+            // World angles grow clockwise on screen, rotations counter-clockwise
-+            double total = startAngle - EDA_ANGLE( VECTOR2D( pos - center ) ).AsDegrees();
-+
-+            while( total > 180.0 )
-+                total -= 360.0;
-+
-+            while( total <= -180.0 )
-+                total += 360.0;
-+
-+            if( evt->Modifier( MD_SHIFT ) )
-+                total = std::round( total * 10.0 ) / 10.0;
-+            else
-+                total = std::round( total / SNAP_STEP ) * SNAP_STEP;
-+
-+            double delta = total - applied;
-+
-+            if( delta != 0.0 )
-+            {
-+                EDA_ANGLE step( delta, DEGREES_T );
-+
-+                for( EDA_ITEM* selItem : selection )
-+                {
-+                    if( !selItem->IsBOARD_ITEM() )
-+                        continue;
-+
-+                    BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
-+
-+                    commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
-+                    boardItem->Rotate( center, step );
-+                    boardItem->Normalize();
-+
-+                    if( boardItem->Type() == PCB_FOOTPRINT_T )
-+                        static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
-+
-+                    updateView( boardItem );
-+                }
-+
-+                applied = total;
-+            }
-+
-+            // Show the angle the way the Rotate action counts it on screen
-+            double shown = getView()->GetGAL()->IsFlippedX() ? -applied : applied;
-+
-+            m_rotateHandle->Turn( EDA_ANGLE( applied, DEGREES_T ), pos );
-+            m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), shown == 0.0 ? 0.0 : shown ) );
-+            getView()->Update( m_rotateHandle.get() );
-+            updatePoints();
++            turnTo( controls->GetMousePosition(), evt->Modifier( MD_SHIFT ) );
 +        }
 +        else if( evt->IsMouseUp( BUT_LEFT ) )
 +        {
++            turnTo( controls->GetMousePosition(), evt->Modifier( MD_SHIFT ) );
++
 +            if( !commit.Empty() )
 +                commit.Push( _( "Rotate" ) );
 +
