@@ -1,0 +1,542 @@
+From 2c651076a26f065345f5b7d0baff16a367f92b46 Mon Sep 17 00:00:00 2001
+From: Kavin Nimal <kavinnimal@gmail.com>
+Date: Thu, 17 Dec 2026 19:42:47 -0800
+Subject: [PATCH] Point editor: rotate handle on any selection
+
+A round handle on a short stalk above the selection turns it around its
+centre (a lone footprint turns around its anchor). Steps of 15 degrees,
+free with Shift, the angle shown by the pointer, one undo step per drag.
+Works for one item or several; locked items need Override locks.
+
+Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+---
+ pcbnew/tools/pcb_point_editor.cpp | 400 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.h   |  14 ++
+ 2 files changed, 412 insertions(+), 2 deletions(-)
+
+diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
+index 32991895..968a217a 100644
+--- a/pcbnew/tools/pcb_point_editor.cpp
++++ b/pcbnew/tools/pcb_point_editor.cpp
+@@ -33,11 +33,13 @@ using namespace std::placeholders;
+ #include <kiplatform/ui.h>
+ #include <view/view_controls.h>
+ #include <gal/graphics_abstraction_layer.h>
++#include <gal/painter.h>
+ #include <geometry/corner_operations.h>
+ #include <geometry/geometry_utils.h>
+ #include <geometry/seg.h>
+ #include <geometry/vector_utils.h>
+ #include <math/util.h>
++#include <trigo.h>
+ #include <confirm.h>
+ #include <tool/tool_manager.h>
+ #include <tool/point_editor_behavior.h>
+@@ -221,6 +223,140 @@ private:
+ };
+ 
+ 
++/**
++ * A round handle on a stalk above the selection. Dragging it turns the selection around its
++ * centre.
++ */
++class ROTATE_HANDLE_ITEM : public EDA_ITEM
++{
++public:
++    static constexpr int STALK_SIZE = 28;   ///< Stalk length in pixels.
++    static constexpr int HANDLE_SIZE = 11;  ///< Handle diameter in pixels.
++
++    ROTATE_HANDLE_ITEM() :
++            EDA_ITEM( NOT_USED ),
++            m_reach( 0 ),
++            m_direction( 0, -1 ),
++            m_hover( false ),
++            m_active( false )
++    {
++    }
++
++    /// Put the handle back above the top edge of @a aBox, turning around @a aCenter.
++    void Set( const BOX2I& aBox, const VECTOR2I& aCenter )
++    {
++        m_center = aCenter;
++        m_reach = std::max( 0, aCenter.y - aBox.GetTop() );
++        m_direction = VECTOR2D( 0, -1 );
++    }
++
++    /// Point the stalk from the centre towards @a aPos.
++    ///< Keep the handle turning with the selection and the label by the pointer
++    void Turn( const EDA_ANGLE& aAngle, const VECTOR2I& aCursor )
++    {
++        VECTOR2I up( 0, -100000 );
++
++        RotatePoint( up, aAngle );
++        m_direction = VECTOR2D( up ) / 100000.0;
++        m_cursor = aCursor;
++    }
++
++    const VECTOR2I& GetCenter() const { return m_center; }
++
++    VECTOR2I StalkStart() const { return m_center + KiROUND( m_direction * double( m_reach ) ); }
++
++    VECTOR2I HandlePosition( KIGFX::VIEW* aView ) const
++    {
++        double stalk = std::abs( aView->ToWorld( STALK_SIZE ) );
++        return m_center + KiROUND( m_direction * ( m_reach + stalk ) );
++    }
++
++    bool Hit( const VECTOR2I& aPos, KIGFX::VIEW* aView ) const
++    {
++        double radius = std::abs( aView->ToWorld( HANDLE_SIZE ) ) / 2.0 + std::abs( aView->ToWorld( 3 ) );
++        return ( aPos - HandlePosition( aView ) ).EuclideanNorm() <= radius;
++    }
++
++    bool SetHover( bool aHover )
++    {
++        bool changed = m_hover != aHover;
++        m_hover = aHover;
++        return changed;
++    }
++
++    bool IsHover() const { return m_hover; }
++
++    void SetActive( bool aActive ) { m_active = aActive; }
++    void SetLabel( const wxString& aLabel ) { m_label = aLabel; }
++
++    const BOX2I ViewBBox() const override
++    {
++        BOX2I tmp;
++        tmp.SetMaximum();
++        return tmp;
++    }
++
++    std::vector<int> ViewGetLayers() const override
++    {
++        return { LAYER_SELECT_OVERLAY, LAYER_GP_OVERLAY };
++    }
++
++    void ViewDraw( int aLayer, KIGFX::VIEW* aView ) const override
++    {
++        KIGFX::GAL* gal = aView->GetGAL();
++        VECTOR2I    handle = HandlePosition( aView );
++
++        if( aLayer == LAYER_GP_OVERLAY )
++        {
++            KIGFX::COLOR4D drawColor = aView->GetPainter()->GetSettings()->GetLayerColor( LAYER_AUX_ITEMS );
++
++            if( gal->GetClearColor().Distance( drawColor ) < 0.5 )
++                drawColor.Invert();
++
++            KIGFX::COLOR4D borderColor = drawColor.GetBrightness() > 0.5 ? drawColor.Darkened( 0.7 )
++                                                                         : drawColor.Brightened( 0.7 );
++
++            KIGFX::GAL_SCOPED_ATTRS scopedAttrs( *gal, KIGFX::GAL_SCOPED_ATTRS::ALL_ATTRS );
++            gal->SetLayerDepth( gal->GetMinDepth() );
++            gal->SetIsStroke( true );
++            gal->SetIsFill( false );
++            gal->SetStrokeColor( drawColor.WithAlpha( 0.8 ) );
++            gal->SetLineWidth( std::abs( aView->ToWorld( 1 ) ) );
++            gal->DrawLine( StalkStart(), handle );
++
++            bool lit = m_hover || m_active;
++            gal->SetIsFill( true );
++            gal->SetFillColor( drawColor );
++            gal->SetStrokeColor( borderColor.WithAlpha( 0.8 ) );
++            gal->SetLineWidth( std::abs( aView->ToWorld( lit ? EDIT_POINT::HOVER_SIZE : EDIT_POINT::BORDER_SIZE ) ) );
++            gal->DrawCircle( handle, std::abs( aView->ToWorld( HANDLE_SIZE ) ) / 2.0 );
++        }
++
++        if( m_active && !m_label.IsEmpty() )
++        {
++            wxArrayString strings;
++            strings.push_back( m_label );
++            KIGFX::PREVIEW::DrawTextNextToCursor( aView, m_cursor, VECTOR2D( 1, -1 ), strings,
++                                                  aLayer == LAYER_SELECT_OVERLAY );
++        }
++    }
++
++    wxString GetClass() const override
++    {
++        return wxT( "ROTATE_HANDLE_ITEM" );
++    }
++
++private:
++    VECTOR2I m_center;
++    VECTOR2I m_cursor;
++    int      m_reach;       ///< Distance from the centre to where the stalk starts.
++    VECTOR2D m_direction;
++    bool     m_hover;
++    bool     m_active;
++    wxString m_label;
++};
++
++
+ class RECTANGLE_POINT_EDIT_BEHAVIOR : public POINT_EDIT_BEHAVIOR
+ {
+ public:
+@@ -1824,6 +1960,7 @@ PCB_POINT_EDITOR::PCB_POINT_EDITOR() :
+         m_radiusHelper( nullptr ),
+         m_altConstrainer( VECTOR2I( 0, 0 ) ),
+         m_inPointEditorTool( false ),
++        m_rotating( false ),
+         m_angleSnapPos( VECTOR2I( 0, 0 ) ),
+         m_stickyDisplacement( VECTOR2I( 0, 0 ) ),
+         m_angleSnapActive( false )
+@@ -1844,8 +1981,12 @@ void PCB_POINT_EDITOR::Reset( RESET_REASON aReason )
+ 
+         if( view->HasItem( &m_preview ) )
+             view->Remove( &m_preview );
++
++        if( m_rotateHandle && view->HasItem( m_rotateHandle.get() ) )
++            view->Remove( m_rotateHandle.get() );
+     }
+ 
++    m_rotateHandle.reset();
+     m_angleItem.reset();
+     m_editPoints.reset();
+     m_altConstraint.reset();
+@@ -2249,7 +2390,7 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+         }
+         else
+         {
+-            return 0;
++            m_editPoints.reset();
+         }
+     }
+     else
+@@ -2258,8 +2399,17 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+         m_editPoints = makePoints( item );
+     }
+ 
++    bool canRotate = canRotateSelection();
++
+     if( !m_editPoints )
+-        return 0;
++    {
++        if( !canRotate )
++            return 0;
++
++        // Nothing to edit by points, but the selection still gets a rotate handle
++        m_editorBehavior.reset();
++        m_editPoints = std::make_shared<EDIT_POINTS>( item );
++    }
+ 
+     PCB_SHAPE* graphicItem = dynamic_cast<PCB_SHAPE*>( item );
+ 
+@@ -2281,6 +2431,13 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+     if( m_angleItem )
+         getView()->Add( m_angleItem.get() );
+ 
++    if( canRotate )
++    {
++        m_rotateHandle = std::make_shared<ROTATE_HANDLE_ITEM>();
++        updateRotateHandle();
++        getView()->Add( m_rotateHandle.get() );
++    }
++
+     setEditedPoint( nullptr );
+     updateEditedPoint( aEvent );
+     bool inDrag = false;
+@@ -2344,6 +2501,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+         if( !inDrag )
+             updateEditedPoint( *evt );
+ 
++        if( m_rotateHandle && !inDrag && !m_editedPoint )
++        {
++            if( evt->IsDrag( BUT_LEFT ) && m_rotateHandle->Hit( evt->DragOrigin(), getView() ) )
++            {
++                dragRotateHandle( evt->DragOrigin() );
++                continue;
++            }
++
++            if( evt->IsMotion() || evt->IsMouseDown( BUT_LEFT ) || evt->IsClick( BUT_LEFT )
++                || evt->IsDblClick( BUT_LEFT ) )
++            {
++                bool over = m_rotateHandle->Hit( evt->Position(), getView() );
++
++                if( m_rotateHandle->SetHover( over ) )
++                    getView()->Update( m_rotateHandle.get() );
++
++                // Keep a press on the handle from reaching the selection tool
++                if( over && !evt->IsMotion() )
++                    continue;
++            }
++        }
++
+         if( prevHover != m_hoveredPoint )
+         {
+             getView()->Update( m_editPoints.get() );
+@@ -2852,6 +3031,14 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+     if( getView()->HasItem( &m_preview ) )
+         getView()->Remove( &m_preview );
+ 
++    if( m_rotateHandle )
++    {
++        if( getView()->HasItem( m_rotateHandle.get() ) )
++            getView()->Remove( m_rotateHandle.get() );
++
++        m_rotateHandle.reset();
++    }
++
+     if( m_editPoints )
+     {
+         if( getView()->HasItem( m_editPoints.get() ) )
+@@ -2990,8 +3177,217 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+ }
+ 
+ 
++bool PCB_POINT_EDITOR::canRotateSelection()
++{
++    const PCB_SELECTION& selection = m_selectionTool->GetSelection();
++    bool                 overrideLocks = getEditFrame<PCB_BASE_EDIT_FRAME>()->GetOverrideLocks();
++
++    if( selection.Empty() )
++        return false;
++
++    for( EDA_ITEM* selItem : selection )
++    {
++        if( !selItem->IsBOARD_ITEM() )
++            return false;
++
++        BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
++
++        if( boardItem->IsLocked() && !overrideLocks )
++            return false;
++
++        switch( boardItem->Type() )
++        {
++        case PCB_MARKER_T:
++        case PCB_TABLECELL_T:
++        case PCB_GENERATOR_T:
++            return false;
++
++        case PCB_PAD_T:
++            // Pads turn with their footprint unless they are being edited on their own
++            if( !m_isFootprintEditor && !frame()->GetPcbNewSettings()->m_AllowFreePads )
++                return false;
++
++            break;
++
++        default:
++            break;
++        }
++    }
++
++    return true;
++}
++
++
++void PCB_POINT_EDITOR::updateRotateHandle()
++{
++    if( !m_rotateHandle || m_rotating )
++        return;
++
++    const PCB_SELECTION& selection = m_selectionTool->GetSelection();
++    BOX2I                box;
++    bool                 first = true;
++
++    for( EDA_ITEM* selItem : selection )
++    {
++        if( !selItem->IsBOARD_ITEM() )
++            continue;
++
++        // A footprint's texts can sit far from its body, so measure the body only
++        BOX2I itemBox = selItem->Type() == PCB_FOOTPRINT_T
++                                ? static_cast<FOOTPRINT*>( selItem )->GetBoundingBox( false )
++                                : selItem->GetBoundingBox();
++
++        if( first )
++            box = itemBox;
++        else
++            box.Merge( itemBox );
++
++        first = false;
++    }
++
++    if( first )
++        return;
++
++    VECTOR2I center = box.GetCenter();
++
++    // A lone footprint turns around its anchor, as it does with the Rotate action
++    if( selection.Size() == 1 && selection.Front()->Type() == PCB_FOOTPRINT_T )
++        center = static_cast<FOOTPRINT*>( selection.Front() )->GetPosition();
++
++    m_rotateHandle->Set( box, center );
++
++    if( getView()->HasItem( m_rotateHandle.get() ) )
++        getView()->Update( m_rotateHandle.get() );
++}
++
++
++void PCB_POINT_EDITOR::dragRotateHandle( const VECTOR2I& aOrigin )
++{
++    // Angle steps the handle snaps to; Shift turns freely
++    static const double SNAP_STEP = 15.0;
++
++    PCB_BASE_EDIT_FRAME*  editFrame = getEditFrame<PCB_BASE_EDIT_FRAME>();
++    KIGFX::VIEW_CONTROLS* controls = getViewControls();
++    PCB_SELECTION&        selection = m_selectionTool->GetSelection();
++    const VECTOR2I        center = m_rotateHandle->GetCenter();
++    BOARD_COMMIT          commit( editFrame );
++
++    // The handle sits straight above the centre, so angles are measured from there
++    VECTOR2I grab = aOrigin == center ? center + VECTOR2I( 0, -1 ) : aOrigin;
++    double   startAngle = EDA_ANGLE( VECTOR2D( grab - center ) ).AsDegrees();
++    double   applied = 0.0;
++
++    auto updateView =
++            [&]( BOARD_ITEM* aItem )
++            {
++                getView()->Update( aItem, KIGFX::GEOMETRY );
++
++                aItem->RunOnChildren(
++                        [&]( BOARD_ITEM* aChild )
++                        {
++                            getView()->Update( aChild, KIGFX::GEOMETRY );
++                        },
++                        RECURSE_MODE::RECURSE );
++            };
++
++    m_rotating = true;
++    m_rotateHandle->SetActive( true );
++    m_rotateHandle->Turn( ANGLE_0, aOrigin );
++    m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), 0.0 ) );
++    editFrame->UndoRedoBlock( true );
++    controls->SetAutoPan( true );
++    controls->ForceCursorPosition( false );
++
++    while( TOOL_EVENT* evt = Wait() )
++    {
++        if( evt->IsDrag( BUT_LEFT ) || evt->IsMotion() )
++        {
++            VECTOR2I pos = controls->GetMousePosition();
++
++            if( pos == center )
++                continue;
++
++            // World angles grow clockwise on screen, rotations counter-clockwise
++            double total = startAngle - EDA_ANGLE( VECTOR2D( pos - center ) ).AsDegrees();
++
++            while( total > 180.0 )
++                total -= 360.0;
++
++            while( total <= -180.0 )
++                total += 360.0;
++
++            if( evt->Modifier( MD_SHIFT ) )
++                total = std::round( total * 10.0 ) / 10.0;
++            else
++                total = std::round( total / SNAP_STEP ) * SNAP_STEP;
++
++            double delta = total - applied;
++
++            if( delta != 0.0 )
++            {
++                EDA_ANGLE step( delta, DEGREES_T );
++
++                for( EDA_ITEM* selItem : selection )
++                {
++                    if( !selItem->IsBOARD_ITEM() )
++                        continue;
++
++                    BOARD_ITEM* boardItem = static_cast<BOARD_ITEM*>( selItem );
++
++                    commit.Modify( boardItem, nullptr, RECURSE_MODE::RECURSE );
++                    boardItem->Rotate( center, step );
++                    boardItem->Normalize();
++
++                    if( boardItem->Type() == PCB_FOOTPRINT_T )
++                        static_cast<FOOTPRINT*>( boardItem )->InvalidateComponentClassCache();
++
++                    updateView( boardItem );
++                }
++
++                applied = total;
++            }
++
++            // Show the angle the way the Rotate action counts it on screen
++            double shown = getView()->GetGAL()->IsFlippedX() ? -applied : applied;
++
++            m_rotateHandle->Turn( EDA_ANGLE( applied, DEGREES_T ), pos );
++            m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), shown == 0.0 ? 0.0 : shown ) );
++            getView()->Update( m_rotateHandle.get() );
++            updatePoints();
++        }
++        else if( evt->IsMouseUp( BUT_LEFT ) )
++        {
++            if( !commit.Empty() )
++                commit.Push( _( "Rotate" ) );
++
++            break;
++        }
++        else if( evt->IsCancelInteractive() || evt->IsActivate() || evt->Action() == TA_UNDO_REDO_PRE )
++        {
++            commit.Revert();
++            break;
++        }
++    }
++
++    controls->SetAutoPan( false );
++    editFrame->UndoRedoBlock( false );
++    m_rotating = false;
++
++    // A null handle means Reset() ran while we were suspended
++    if( m_rotateHandle )
++    {
++        m_rotateHandle->SetActive( false );
++        m_rotateHandle->SetHover( false );
++        updatePoints();
++        m_toolMgr->PostEvent( EVENTS::SelectedItemsModified );
++    }
++}
++
++
+ void PCB_POINT_EDITOR::updatePoints()
+ {
++    updateRotateHandle();
++
+     if( !m_editPoints )
+         return;
+ 
+diff --git a/pcbnew/tools/pcb_point_editor.h b/pcbnew/tools/pcb_point_editor.h
+index fc468389..02a489e6 100644
+--- a/pcbnew/tools/pcb_point_editor.h
++++ b/pcbnew/tools/pcb_point_editor.h
+@@ -42,6 +42,7 @@ namespace KIGFX { namespace PREVIEW { class ANGLE_ITEM; } }
+ class PCB_SELECTION_TOOL;
+ class POINT_EDIT_BEHAVIOR;
+ class RECT_RADIUS_TEXT_ITEM;
++class ROTATE_HANDLE_ITEM;
+ class SHAPE_POLY_SET;
+ 
+ /**
+@@ -99,6 +100,15 @@ private:
+     ///< Update edit points with item's points.
+     void updatePoints();
+ 
++    ///< Return true if every selected item may be turned with the rotate handle.
++    bool canRotateSelection();
++
++    ///< Put the rotate handle back above the selection.
++    void updateRotateHandle();
++
++    ///< Turn the selection while the rotate handle is dragged, as one undo step.
++    void dragRotateHandle( const VECTOR2I& aOrigin );
++
+     ///< Update which point is being edited.
+     void updateEditedPoint( const TOOL_EVENT& aEvent );
+ 
+@@ -160,6 +170,10 @@ private:
+ 
+     bool                          m_inPointEditorTool; // Re-entrancy guard
+ 
++    /// Handle above the selection that turns it when dragged.
++    std::shared_ptr<ROTATE_HANDLE_ITEM> m_rotateHandle;
++    bool                                m_rotating;   ///< The rotate handle is being dragged.
++
+     VECTOR2I                      m_angleSnapPos;
+     VECTOR2I                      m_stickyDisplacement;
+     bool                          m_angleSnapActive;
+-- 
+2.50.1 (Apple Git-155)
+

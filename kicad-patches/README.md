@@ -1,12 +1,19 @@
-# KiCad patches: joined Edge.Cuts shapes follow live
+# KiCad patches: joined Edge.Cuts shapes follow live, rotate handle
 
 Patches against KiCad **10.0.8** (tag `10.0.8`) that change KiCad itself, not the plugin.
 While you drag a point of a line or arc, or move shapes with the Move tool, other lines and arcs
 on the same layer joined to them keep their ends attached live, in one undo step. Following arcs
 keep their included angle (not their tangency). Locked shapes and other layers never follow.
 
-Tested on Linux (Ubuntu 22.04), on macOS 26 (Apple Silicon; the macOS build targets macOS 15 and later),
+Patch `0004` adds a rotate handle to the PCB Editor canvas: select anything (one item or several)
+and a round handle appears on a short stalk above the selection. Drag it to turn the selection
+around its centre (a lone footprint turns around its anchor) in 15° steps, or freely with Shift
+held. The angle shows by the pointer and one drag is one undo step. Locked items get the handle
+only with Override locks on. `R` and the Properties angle are unchanged.
+
+Patches `0001`-`0003` tested on Linux (Ubuntu 22.04), on macOS 26 (Apple Silicon; the macOS build targets macOS 15 and later),
 and on Windows x64 (built and GUI-tested on Windows Server 2022, build 20348).
+Patch `0004` has only been built and tried on macOS so far.
 
 ## Build (Linux)
 
