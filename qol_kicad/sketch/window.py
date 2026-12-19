@@ -243,7 +243,7 @@ class Canvas(wx.Window):
         self._stroke(gc, [s for s in chosen if s.construction], SELECTED, 2, wx.PENSTYLE_LONG_DASH)
         self._stroke(gc, [s for s in chosen if not s.construction], SELECTED, 3)
 
-        gc.SetPen(wx.Pen(BACKGROUND, 1.5))
+        gc.SetPen(gc.CreatePen(wx.GraphicsPenInfo(BACKGROUND).Width(1.5)))  # wx.Pen takes no float width on Windows
         for i, s in enumerate(sk.shapes):
             if s.closed:
                 continue
