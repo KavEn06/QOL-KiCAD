@@ -18,7 +18,9 @@ mkdir -p "$OUT/lib/$PYV/site-packages"
 (cd /ucrt64/lib/$PYV && tar cf - --exclude=./site-packages --exclude=./test --exclude=./idlelib \
    --exclude=./tkinter --exclude=./turtledemo --exclude='__pycache__' .) \
    | (cd "$OUT/lib/$PYV" && tar xf -)
-for p in wx six.py packaging; do cp -a /ucrt64/lib/$PYV/site-packages/$p "$OUT/lib/$PYV/site-packages/"; done
+for p in wx six.py packaging; do  # packaging is not installed with newer wxPython
+  [ ! -e /ucrt64/lib/$PYV/site-packages/$p ] || cp -a /ucrt64/lib/$PYV/site-packages/$p "$OUT/lib/$PYV/site-packages/"
+done
 cp /ucrt64/bin/python.exe /ucrt64/bin/python3.exe /ucrt64/bin/pythonw.exe "$OUT/bin/"
 
 # ngspice (loaded at runtime) + code models, fontconfig + TLS config
