@@ -1,16 +1,16 @@
-From 9de710d7828d7158d6aa73c1823a2e4cf182d268 Mon Sep 17 00:00:00 2001
+From c95fbcfcd47358faaf56a71fb073ad9d63bb6d31 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Thu, 17 Dec 2026 19:42:47 -0800
 Subject: [PATCH] Point editor: rotate handle on any selection
 
 Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
 ---
- pcbnew/tools/pcb_point_editor.cpp | 504 +++++++++++++++++++++++++++++-
+ pcbnew/tools/pcb_point_editor.cpp | 578 +++++++++++++++++++++++++++++-
  pcbnew/tools/pcb_point_editor.h   |  14 +
- 2 files changed, 516 insertions(+), 2 deletions(-)
+ 2 files changed, 590 insertions(+), 2 deletions(-)
 
 diff --git a/pcbnew/tools/pcb_point_editor.cpp b/pcbnew/tools/pcb_point_editor.cpp
-index 32991895..016567c9 100644
+index 32991895..04044b8f 100644
 --- a/pcbnew/tools/pcb_point_editor.cpp
 +++ b/pcbnew/tools/pcb_point_editor.cpp
 @@ -33,11 +33,13 @@ using namespace std::placeholders;
@@ -27,7 +27,7 @@ index 32991895..016567c9 100644
  #include <confirm.h>
  #include <tool/tool_manager.h>
  #include <tool/point_editor_behavior.h>
-@@ -221,6 +223,161 @@ private:
+@@ -221,6 +223,221 @@ private:
  };
  
  
@@ -94,7 +94,17 @@ index 32991895..016567c9 100644
 +    bool IsHover() const { return m_hover; }
 +
 +    void SetActive( bool aActive ) { m_active = aActive; }
-+    void SetLabel( const wxString& aLabel ) { m_label = aLabel; }
++    void SetLabels( const wxArrayString& aLabels ) { m_labels = aLabels; }
++
++    /// The pointer and the angle turned so far, for the guides drawn while turning
++    void SetDrag( const VECTOR2I& aGrab, const VECTOR2I& aCursor, const EDA_ANGLE& aTurn )
++    {
++        VECTOR2D start = VECTOR2D( aGrab - m_center );
++
++        m_start = start.EuclideanNorm() > 0 ? start / start.EuclideanNorm() : VECTOR2D( 0, -1 );
++        m_cursor = aCursor;
++        m_turn = aTurn;
++    }
 +
 +    /// The circle through the grab point: free turning inside it, snapping outside
 +    void SetRing( double aRadius, bool aSnapping )
@@ -146,26 +156,73 @@ index 32991895..016567c9 100644
 +            gal->DrawCircle( handle, std::abs( aView->ToWorld( HANDLE_SIZE ) ) / 2.0 );
 +
 +            if( m_active && m_ring > 0 )
-+            {
-+                gal->SetIsFill( false );
-+                gal->SetStrokeColor( drawColor.WithAlpha( m_snapping ? 0.8 : 0.35 ) );
-+                gal->SetLineWidth( std::abs( aView->ToWorld( 1 ) ) );
-+                gal->DrawCircle( m_center, m_ring );
-+            }
++                drawGuides( aView, drawColor );
 +        }
 +
-+        if( m_active && !m_label.IsEmpty() )
++        if( m_active && !m_labels.IsEmpty() )
 +        {
-+            wxArrayString strings;
-+            strings.push_back( m_label );
-+
-+            // Above the top of the ring, roughly centred, but never above the top of the view
-+            double   margin = std::abs( aView->ToWorld( 40 ) );
-+            VECTOR2D anchor( m_center.x - margin,
-+                             std::max( m_center.y - m_ring, aView->GetViewport().GetTop() + margin ) );
-+
-+            KIGFX::PREVIEW::DrawTextNextToCursor( aView, anchor, VECTOR2D( -1, 1 ), strings,
++            KIGFX::PREVIEW::DrawTextNextToCursor( aView, m_cursor, VECTOR2D( m_center - m_cursor ), m_labels,
 +                                                  aLayer == LAYER_SELECT_OVERLAY );
++        }
++    }
++
++    /// The angle guides drawn while turning, in the style of KiCad's arc and ruler previews
++    void drawGuides( KIGFX::VIEW* aView, const KIGFX::COLOR4D& aColor ) const
++    {
++        KIGFX::GAL* gal = aView->GetGAL();
++        double      px = std::abs( aView->ToWorld( 1 ) );
++        VECTOR2D    center( m_center );
++        VECTOR2D    toCursor = VECTOR2D( m_cursor ) - center;
++        double      reach = std::max( m_ring, toCursor.EuclideanNorm() );
++
++        // Snapped angles get the green KiCad uses for 45 degree lines
++        bool           dark = aView->GetPainter()->GetSettings()->IsBackgroundDark();
++        KIGFX::COLOR4D snapColor = dark ? KIGFX::COLOR4D( 0.5, 1.0, 0.5, 1.0 ) : KIGFX::COLOR4D( 0.0, 0.7, 0.0, 1.0 );
++        KIGFX::COLOR4D color = m_snapping ? snapColor : aColor;
++        KIGFX::COLOR4D dim = aColor.WithAlpha( KIGFX::PREVIEW::PreviewOverlayDeemphAlpha( true ) );
++
++        gal->SetIsFill( false );
++        gal->SetIsStroke( true );
++        gal->SetLineWidth( px );
++
++        // Inside this circle the angle is free, outside it snaps
++        gal->SetStrokeColor( dim );
++
++        for( int i = 0; i < 360; i += 6 )
++        {
++            VECTOR2D a( m_ring, 0 );
++            VECTOR2D b( m_ring, 0 );
++
++            RotatePoint( a, EDA_ANGLE( i, DEGREES_T ) );
++            RotatePoint( b, EDA_ANGLE( i + 3, DEGREES_T ) );
++            gal->DrawLine( center + a, center + b );
++        }
++
++        // Where the drag started
++        gal->DrawLine( center, center + m_start * reach );
++
++        // Where it is now
++        VECTOR2D now = m_start;
++
++        RotatePoint( now, m_turn );
++        gal->SetStrokeColor( color );
++        gal->DrawLine( center, center + now * reach );
++
++        gal->DrawLine( center - VECTOR2D( 5 * px, 0 ), center + VECTOR2D( 5 * px, 0 ) );
++        gal->DrawLine( center - VECTOR2D( 0, 5 * px ), center + VECTOR2D( 0, 5 * px ) );
++
++        // The angle between the two
++        double   radius = std::min( 24 * px, m_ring / 2.0 );
++        int      steps = std::max( 1, int( std::abs( m_turn.AsDegrees() ) / 3.0 ) );
++        VECTOR2D prev = m_start * radius;
++
++        for( int i = 1; i <= steps; i++ )
++        {
++            VECTOR2D next = m_start * radius;
++
++            RotatePoint( next, m_turn * ( double( i ) / steps ) );
++            gal->DrawLine( center + prev, center + next );
++            prev = next;
 +        }
 +    }
 +
@@ -182,14 +239,17 @@ index 32991895..016567c9 100644
 +    VECTOR2D m_direction;
 +    bool     m_hover;
 +    bool     m_active;
-+    wxString m_label;
++    wxArrayString m_labels;
++    VECTOR2D      m_start = VECTOR2D( 0, -1 );
++    VECTOR2I      m_cursor;
++    EDA_ANGLE     m_turn = ANGLE_0;
 +};
 +
 +
  class RECTANGLE_POINT_EDIT_BEHAVIOR : public POINT_EDIT_BEHAVIOR
  {
  public:
-@@ -1824,6 +1981,7 @@ PCB_POINT_EDITOR::PCB_POINT_EDITOR() :
+@@ -1824,6 +2041,7 @@ PCB_POINT_EDITOR::PCB_POINT_EDITOR() :
          m_radiusHelper( nullptr ),
          m_altConstrainer( VECTOR2I( 0, 0 ) ),
          m_inPointEditorTool( false ),
@@ -197,7 +257,7 @@ index 32991895..016567c9 100644
          m_angleSnapPos( VECTOR2I( 0, 0 ) ),
          m_stickyDisplacement( VECTOR2I( 0, 0 ) ),
          m_angleSnapActive( false )
-@@ -1844,8 +2002,12 @@ void PCB_POINT_EDITOR::Reset( RESET_REASON aReason )
+@@ -1844,8 +2062,12 @@ void PCB_POINT_EDITOR::Reset( RESET_REASON aReason )
  
          if( view->HasItem( &m_preview ) )
              view->Remove( &m_preview );
@@ -210,7 +270,7 @@ index 32991895..016567c9 100644
      m_angleItem.reset();
      m_editPoints.reset();
      m_altConstraint.reset();
-@@ -2249,7 +2411,7 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2249,7 +2471,7 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          }
          else
          {
@@ -219,7 +279,7 @@ index 32991895..016567c9 100644
          }
      }
      else
-@@ -2258,8 +2420,17 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2258,8 +2480,17 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          m_editPoints = makePoints( item );
      }
  
@@ -238,7 +298,7 @@ index 32991895..016567c9 100644
  
      PCB_SHAPE* graphicItem = dynamic_cast<PCB_SHAPE*>( item );
  
-@@ -2281,6 +2452,13 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2281,6 +2512,13 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
      if( m_angleItem )
          getView()->Add( m_angleItem.get() );
  
@@ -252,7 +312,7 @@ index 32991895..016567c9 100644
      setEditedPoint( nullptr );
      updateEditedPoint( aEvent );
      bool inDrag = false;
-@@ -2344,6 +2522,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2344,6 +2582,28 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
          if( !inDrag )
              updateEditedPoint( *evt );
  
@@ -281,7 +341,7 @@ index 32991895..016567c9 100644
          if( prevHover != m_hoveredPoint )
          {
              getView()->Update( m_editPoints.get() );
-@@ -2852,6 +3052,14 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
+@@ -2852,6 +3112,14 @@ int PCB_POINT_EDITOR::OnSelectionChange( const TOOL_EVENT& aEvent )
      if( getView()->HasItem( &m_preview ) )
          getView()->Remove( &m_preview );
  
@@ -296,7 +356,7 @@ index 32991895..016567c9 100644
      if( m_editPoints )
      {
          if( getView()->HasItem( m_editPoints.get() ) )
-@@ -2990,8 +3198,300 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
+@@ -2990,8 +3258,314 @@ void PCB_POINT_EDITOR::updateItem( BOARD_COMMIT& aCommit )
  }
  
  
@@ -443,7 +503,7 @@ index 32991895..016567c9 100644
 +    m_rotateHandle->SetActive( true );
 +    m_rotateHandle->Turn( ANGLE_0 );
 +    m_rotateHandle->SetRing( ring, false );
-+    m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), 0.0 ) );
++    m_rotateHandle->SetDrag( grab, aOrigin, ANGLE_0 );
 +    editFrame->UndoRedoBlock( true );
 +    controls->SetAutoPan( true );
 +    controls->ForceCursorPosition( false );
@@ -466,7 +526,7 @@ index 32991895..016567c9 100644
 +                    total += 360.0;
 +
 +                if( aFree )
-+                    total = std::round( total * 10.0 ) / 10.0;
++                    total = std::round( total * 100.0 ) / 100.0;
 +                else
 +                    total = std::round( total / SNAP_STEP ) * SNAP_STEP;
 +
@@ -547,7 +607,21 @@ index 32991895..016567c9 100644
 +
 +                m_rotateHandle->Turn( EDA_ANGLE( applied, DEGREES_T ) );
 +                m_rotateHandle->SetRing( ring, !aFree );
-+                m_rotateHandle->SetLabel( wxString::Format( wxT( "%.1f\u00B0" ), shown == 0.0 ? 0.0 : shown ) );
++                m_rotateHandle->SetDrag( grab, pos, EDA_ANGLE( applied, DEGREES_T ) );
++
++                wxArrayString labels;
++
++                // A lone footprint also shows the orientation it ends up at
++                if( selection.Size() == 1 && selection.Front()->Type() == PCB_FOOTPRINT_T )
++                {
++                    FOOTPRINT* footprint = static_cast<FOOTPRINT*>( selection.Front() );
++                    double     theta = footprint->GetOrientation().Normalize180().AsDegrees();
++
++                    labels.push_back( wxString::Format( wxT( "\u03B8 %.2f\u00B0" ), theta == 0.0 ? 0.0 : theta ) );
++                }
++
++                labels.push_back( wxString::Format( wxT( "\u0394\u03B8 %+.2f\u00B0" ), shown == 0.0 ? 0.0 : shown ) );
++                m_rotateHandle->SetLabels( labels );
 +                getView()->Update( m_rotateHandle.get() );
 +                updatePoints();
 +            };

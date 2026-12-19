@@ -9,8 +9,10 @@ Patch `0004` adds a rotate handle to the PCB Editor canvas: select anything (one
 and a round handle appears on a short stalk above the selection. Drag it to turn the selection
 around its centre (a lone footprint turns around its anchor) to any angle. The
 circle through the point where the handle was grabbed is drawn while dragging: with the pointer
-inside it the selection turns freely, outside it the angle snaps to 15° steps. The angle shows above
-the circle and one drag is one undo step. Locked items get the handle
+inside it the selection turns freely, outside it the angle snaps to 15° steps and the guides turn
+green. The guides are drawn like KiCad's own arc preview: a dashed circle, a line for the start and
+the current direction with an arc between them, and a `θ` (a lone footprint's orientation) / `Δθ`
+readout next to the pointer. One drag is one undo step. Locked items get the handle
 only with Override locks on. `R` and the Properties angle are unchanged.
 Reference images only turn by quarter turns, so they jump 90° at a time under the handle. A rectangle
 released at an angle that is not a quarter turn becomes a polygon, as with KiCad's own Rotate; released
