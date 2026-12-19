@@ -68,9 +68,9 @@ Live follow reacts after the move, not during the drag: KiCad's plugin API has n
 
 ## Sketch
 
-Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. **Finish sketch** puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
+Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. The green check mark (**Finish sketch**) puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
 
-To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and **Update group** replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
+To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and the green check mark (**Update group**) replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
 
 ### Tools
 
@@ -107,7 +107,7 @@ Fillet and chamfer work between any two edges: lines, arcs and circles. Click th
 
 ### The window
 
-The tools are icons in the toolbar at the top, in labelled groups (Select, Create, Modify, Constraints, Inspect, Insert, View). Each group shows its main tools; click the name of Create, Modify or Constraints for a menu with all of them. Hover over one for its name, key and what to click. Group name, layer, grid, the construction switch and the shortcut layout are in the panel on the right. Tab reaches the toolbar; Left and Right move along it and Space presses a button. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** (Create menu) places a rounded rectangle, slot or regular polygon.
+The tools are icons in the toolbar along the top, in named segments (Select, Create, Modify, Constraints, Inspect, Insert, View), drawn in the PCB editor's icon style. A button with a mark in its corner holds several tools (for example the three rectangles): it shows the last one used, and a long press or right click lists the others. Hover over a button for its name, key and what to click. The panel on the right has the green check mark that finishes the sketch, the group name and the layer: a square in the colour KiCad draws that layer in; click it to pick another layer. Grid and the shortcut layout are in the bar at the bottom, next to **Cancel**. Tab reaches the toolbar; Left and Right move along it, Space presses a button and Down opens its list. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** places a rounded rectangle, slot or regular polygon.
 
 ### Snaps
 
@@ -175,7 +175,7 @@ python3 -m pytest
 
 - `qol_kicad/geom.py`, `outline.py`, `generators.py`, `follow.py`: pure geometry, no KiCad needed.
 - `qol_kicad/dxf.py`: DXF reader (ezdxf).
-- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `store.py` keeps construction lines next to the board; `window.py` is the wx toolbar, canvas and palette. `tools/make_icons.py` regenerates the icons.
+- `qol_kicad/sketch/`: the sketch window. `model.py` (shapes and edits) and `tools.py` (what clicks and typed values do) need no GUI; `store.py` keeps construction lines next to the board; `layers.py` finds KiCad's layer colours; `window.py` is the wx toolbars and canvas. `tools/make_icons.py` regenerates the icons.
 - `qol_kicad/kicad_io.py`, `actions.py`, `ui.py`: KiCad IPC bridge, the toolbar actions and their dialogs.
 - `tests/test_smoke_pcbnew.py` needs KiCad's `pcbnew` module, so run the tests with the Python that KiCad uses (`/usr/bin/python3` on Linux); it is skipped otherwise.
 - `tools/make_icons.py` regenerates `icons/`.
