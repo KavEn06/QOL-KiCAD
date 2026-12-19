@@ -33,7 +33,29 @@ DEFAULTS: Dict[str, RGB] = {
     "F.Fab": (175, 175, 175),
     "B.Fab": (88, 93, 132),
 }
-OTHER: RGB = (194, 194, 194)  # User.N and anything unknown
+OTHER: RGB = (194, 194, 194)  # anything unknown
+# In1.Cu to In30.Cu
+INNER_COPPER: Tuple[RGB, ...] = (
+    (127, 200, 127), (206, 125, 44), (79, 203, 203), (219, 98, 139), (167, 165, 198), (40, 204, 217),
+    (232, 178, 167), (242, 237, 161), (141, 203, 129), (237, 124, 51), (91, 195, 235), (247, 111, 142),
+    (167, 165, 198), (40, 204, 217), (232, 178, 167), (242, 237, 161), (237, 124, 51), (91, 195, 235),
+    (247, 111, 142), (167, 165, 198), (40, 204, 217), (232, 178, 167), (242, 237, 161), (237, 124, 51),
+    (91, 195, 235), (247, 111, 142), (167, 165, 198), (40, 204, 217), (232, 178, 167), (242, 237, 161),
+)  # fmt: skip
+USER_CYCLE: Tuple[RGB, ...] = ((194, 194, 194), (89, 148, 220), (180, 219, 210), (216, 200, 82))  # User.1, User.2, ...
+USER_9: RGB = (232, 178, 167)  # the one User.N outside the cycle
+
+
+def default_colour(layer: str) -> RGB:
+    """A layer's colour in KiCad's default theme."""
+    numbered = re.fullmatch(r"(In(\d+)\.Cu|User\.(\d+))", layer)
+    if numbered and numbered.group(2):
+        n = int(numbered.group(2))
+        return INNER_COPPER[n - 1] if 1 <= n <= len(INNER_COPPER) else OTHER
+    if numbered:
+        n = int(numbered.group(3))
+        return USER_9 if n == 9 else USER_CYCLE[(n - 1) % 4] if n >= 1 else OTHER
+    return DEFAULTS.get(layer, OTHER)
 
 
 def theme_key(layer: str) -> Tuple[str, ...]:
@@ -49,16 +71,19 @@ def parse_colour(text: str) -> Optional[RGB]:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
-def config_dir() -> Optional[str]:
-    """The newest KiCad settings folder, or None."""
-    if os.environ.get("KICAD_CONFIG_HOME"):
-        return os.environ["KICAD_CONFIG_HOME"]
-    if sys.platform == "darwin":
+def config_dir(version: str = "") -> Optional[str]:
+    """The settings folder of KiCad ``version`` ("10.0"); without a version, the newest one on disk."""
+    home = os.environ.get("KICAD_CONFIG_HOME")
+    if home:
+        base = home  # KiCad keeps its versioned folders directly in here
+    elif sys.platform == "darwin":
         base = os.path.expanduser("~/Library/Preferences/kicad")
     elif sys.platform == "win32":
         base = os.path.join(os.environ.get("APPDATA", ""), "kicad")
     else:
         base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kicad")
+    if version:
+        return os.path.join(base, version)
     try:
         versions = [v for v in os.listdir(base) if re.fullmatch(r"\d+\.\d+", v)]
     except OSError:
@@ -75,10 +100,12 @@ def user_theme(folder: Optional[str]) -> dict:
     try:
         with open(os.path.join(folder, "pcbnew.json"), encoding="utf-8") as f:
             name = json.load(f)["appearance"]["color_theme"]
-        with open(os.path.join(folder, "colors", f"{name}.json"), encoding="utf-8") as f:
+        # a theme of the user's is stored by name; an installed or system one by its full path
+        path = name if name.endswith(".json") else os.path.join(folder, "colors", f"{name}.json")
+        with open(path, encoding="utf-8") as f:
             board = json.load(f).get("board", {})
         return board if isinstance(board, dict) else {}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 
 
@@ -86,4 +113,4 @@ def layer_colour(layer: str, theme: Optional[dict] = None) -> RGB:
     node = theme or {}
     for key in theme_key(layer):
         node = node.get(key) if isinstance(node, dict) else None
-    return parse_colour(node) or DEFAULTS.get(layer, OTHER)
+    return parse_colour(node) or default_colour(layer)

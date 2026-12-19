@@ -304,6 +304,7 @@ def sketch(kicad, board, params: Params = None) -> str:
         read_dxf=lambda: _load_dxf(kicad),
         shortcuts=_setting(kicad, "sketch_shortcuts") or "QOL",
         save_shortcuts=lambda preset: _setting(kicad, "sketch_shortcuts", preset),
+        kicad_version="{0.major}.{0.minor}".format(kicad.get_version()),
     )
     frame.Show()
     frame.Raise()

@@ -574,6 +574,7 @@ class SketchFrame(wx.Frame):
         read_dxf: Callable[[], Optional[Tuple[List[Shape], str]]],
         shortcuts: str = "QOL",
         save_shortcuts: Optional[Callable[[str], None]] = None,
+        kicad_version: str = "",
     ):
         title = "QOL-KiCAD: Sketch" + (f" (editing group '{name}')" if editing else "")
         super().__init__(None, title=title, size=(1240, 800))
@@ -589,7 +590,7 @@ class SketchFrame(wx.Frame):
         self.bars = (self.top_bar,)
         small = self.GetFont().Smaller()
         self.layers, self.layer_index = list(layers), layer_index
-        theme = user_theme(config_dir())
+        theme = user_theme(config_dir(kicad_version))
         self.layer_colours = [wx.Colour(*layer_colour(v, theme)) for v in self.layers]
 
         # the strip on the right, built like the toolbar's segments: finish, group name, layer
