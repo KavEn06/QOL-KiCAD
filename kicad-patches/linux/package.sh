@@ -19,6 +19,11 @@ rm -rf "$PKG$PREFIX/share/kicad/demos"
 find "$PKG$PREFIX/bin" "$PKG$PREFIX/lib" -type f \( -name '*.so*' -o -name '*.kiface' -o -perm -u+x \) \
   -exec sh -c 'file -b "$1" | grep -q ELF && strip --strip-unneeded "$1"' _ {} \;
 
+# Stock libraries and their default tables, where a new profile looks for them
+for d in symbols footprints 3dmodels template/sym-lib-table template/fp-lib-table; do
+  ln -s /usr/share/kicad/$d "$PKG$PREFIX/share/kicad/$d"
+done
+
 # Launchers: the libraries are private to /opt/kicad-qol, the stock data stays where apt put it.
 for app in kicad pcbnew eeschema kicad-cli; do
   cat > "$PKG/usr/bin/$app-qol" <<EOF
@@ -55,7 +60,7 @@ Version: $VERSION~$DISTRO
 Architecture: $ARCH
 Maintainer: QOL-KiCAD <noreply@github.com>
 Installed-Size: $(du -sk "$PKG" | cut -f1)
-Depends: $DEPENDS, python3, python3-wxgtk4.0, python3-venv
+Depends: $DEPENDS, python3, python3-wxgtk4.0 (>= 4.2), python3-venv
 Recommends: kicad-symbols, kicad-footprints
 Section: electronics
 Priority: optional
