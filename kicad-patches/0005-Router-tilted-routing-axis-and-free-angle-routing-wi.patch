@@ -1,4 +1,4 @@
-From 6512381bc3ac2e20046d0d83c126f4696fd62f80 Mon Sep 17 00:00:00 2001
+From 3a6cd91052e9eb4478c7046f83f12eb040833161 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Fri, 18 Dec 2026 23:22:36 -0800
 Subject: [PATCH] Router: tilted routing axis and free-angle routing with a
@@ -12,9 +12,9 @@ Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.gith
  pcbnew/router/pns_routing_settings.h     |   8 +
  pcbnew/router/pns_utils.cpp              |  60 +++
  pcbnew/router/pns_utils.h                |  13 +
- pcbnew/router/router_tool.cpp            | 462 ++++++++++++++++++++++-
+ pcbnew/router/router_tool.cpp            | 468 ++++++++++++++++++++++-
  pcbnew/router/router_tool.h              |  29 ++
- 8 files changed, 612 insertions(+), 33 deletions(-)
+ 8 files changed, 617 insertions(+), 34 deletions(-)
 
 diff --git a/pcbnew/router/pns_line_placer.cpp b/pcbnew/router/pns_line_placer.cpp
 index 0acff796..ea010182 100644
@@ -436,7 +436,7 @@ index 4186a436..bca1b95c 100644
  
  
 diff --git a/pcbnew/router/router_tool.cpp b/pcbnew/router/router_tool.cpp
-index 8d337861..f6c952fa 100644
+index 8d337861..b93ec258 100644
 --- a/pcbnew/router/router_tool.cpp
 +++ b/pcbnew/router/router_tool.cpp
 @@ -59,6 +59,8 @@ using namespace std::placeholders;
@@ -927,25 +927,32 @@ index 8d337861..f6c952fa 100644
      auto setCursor =
              [&]()
              {
-@@ -1546,6 +1956,17 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+@@ -1544,8 +1954,23 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+                     || evt->IsAction( &ACTIONS::doDelete )
+                     || evt->IsAction( &ACTIONS::undo ) )
          {
-             if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
+-            if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
++            std::optional<VECTOR2I> last = m_router->UndoLastSegment();
++
++            // Back to the direction of the segment that now ends the fixed part, if any.  The
++            // undo can have removed a segment without giving a position back.
++            VECTOR2I corner = m_router->Placer()->CurrentStart();
++
++            while( !m_fixedDirections.empty() && m_fixedDirections.back().first != corner )
++                m_fixedDirections.pop_back();
++
++            if( m_fixedDirections.empty() )
++                m_fixedDirection.reset();
++            else
++                m_fixedDirection = m_fixedDirections.back().second;
++
++            if( last )
              {
-+                // Back to the direction of the segment that now ends the fixed part, if any
-+                VECTOR2I corner = m_router->Placer()->CurrentStart();
-+
-+                while( !m_fixedDirections.empty() && m_fixedDirections.back().first != corner )
-+                    m_fixedDirections.pop_back();
-+
-+                if( m_fixedDirections.empty() )
-+                    m_fixedDirection.reset();
-+                else
-+                    m_fixedDirection = m_fixedDirections.back().second;
 +
                  getViewControls()->WarpMouseCursor( last.value(), true );
                  evt->SetMousePosition( last.value() );
              }
-@@ -1605,17 +2026,34 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+@@ -1605,17 +2030,34 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
                  frame()->ShowInfoBarError( m_router->FailureReason(), true );
              }
          }
@@ -980,7 +987,7 @@ index 8d337861..f6c952fa 100644
              if( needLayerSwitch )
              {
                  switchLayerOnViaPlacement();
-@@ -1696,7 +2134,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+@@ -1696,7 +2138,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
      // Reset to normal for next route
      m_iface->SetCommitFlags( 0 );
  
@@ -994,7 +1001,7 @@ index 8d337861..f6c952fa 100644
  }
  
  
-@@ -2077,6 +2521,9 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
+@@ -2077,6 +2525,9 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
  
  void ROUTER_TOOL::performDragging( int aMode )
  {
@@ -1004,7 +1011,7 @@ index 8d337861..f6c952fa 100644
      m_router->ClearViewDecorations();
  
      view()->ClearPreview();
-@@ -2330,6 +2777,9 @@ void ROUTER_TOOL::restoreSelection( const PCB_SELECTION& aOriginalSelection )
+@@ -2330,6 +2781,9 @@ void ROUTER_TOOL::restoreSelection( const PCB_SELECTION& aOriginalSelection )
  
  int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
  {
@@ -1014,7 +1021,7 @@ index 8d337861..f6c952fa 100644
      const PCB_SELECTION selection = m_toolMgr->GetTool<PCB_SELECTION_TOOL>()->GetSelection();
  
      if( selection.Empty() )
-@@ -2993,6 +3443,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
+@@ -2993,6 +3447,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
  
          items.emplace_back( _( "Corner Style" ), cornerMode );
  
@@ -1027,7 +1034,7 @@ index 8d337861..f6c952fa 100644
          switch( m_router->Settings().Mode() )
          {
          case PNS::PNS_MODE::RM_MarkObstacles: mode = _( "Highlight collisions" ); break;
-@@ -3128,4 +3584,8 @@ void ROUTER_TOOL::setTransitions()
+@@ -3128,4 +3588,8 @@ void ROUTER_TOOL::setTransitions()
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerMode90.MakeEvent() );
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc45.MakeEvent() );
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc90.MakeEvent() );
