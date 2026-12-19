@@ -37,6 +37,8 @@ a single track:
 Limits: the tilted axis is used for the track being pulled and for tidying it up, but walking around or
 shoving an obstacle still follows the obstacle's ordinary 45 degree outline. Free-angle routing only
 works in Highlight Collisions mode, as in stock KiCad, so `Alt+F` switches to that mode and back.
+The mode comes back when the track is finished, and `Alt+F` is refused in the middle of a track that
+is being shoved.
 Differential pairs, dragging and length tuning are unchanged. A segment that follows a turned axis
 ends off the grid by rounding, as any rotated item does.
 
