@@ -1,4 +1,4 @@
-From c04774f934a31b7c6792750c389ffc06e11929be Mon Sep 17 00:00:00 2001
+From 6512381bc3ac2e20046d0d83c126f4696fd62f80 Mon Sep 17 00:00:00 2001
 From: Kavin Nimal <kavinnimal@gmail.com>
 Date: Fri, 18 Dec 2026 23:22:36 -0800
 Subject: [PATCH] Router: tilted routing axis and free-angle routing with a
@@ -10,11 +10,11 @@ Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.gith
  pcbnew/router/pns_mouse_trail_tracer.cpp |   5 +-
  pcbnew/router/pns_optimizer.cpp          |  25 +-
  pcbnew/router/pns_routing_settings.h     |   8 +
- pcbnew/router/pns_utils.cpp              |  60 ++++
+ pcbnew/router/pns_utils.cpp              |  60 +++
  pcbnew/router/pns_utils.h                |  13 +
- pcbnew/router/router_tool.cpp            | 432 ++++++++++++++++++++++-
- pcbnew/router/router_tool.h              |  26 ++
- 8 files changed, 579 insertions(+), 33 deletions(-)
+ pcbnew/router/router_tool.cpp            | 462 ++++++++++++++++++++++-
+ pcbnew/router/router_tool.h              |  29 ++
+ 8 files changed, 612 insertions(+), 33 deletions(-)
 
 diff --git a/pcbnew/router/pns_line_placer.cpp b/pcbnew/router/pns_line_placer.cpp
 index 0acff796..ea010182 100644
@@ -436,7 +436,7 @@ index 4186a436..bca1b95c 100644
  
  
 diff --git a/pcbnew/router/router_tool.cpp b/pcbnew/router/router_tool.cpp
-index 8d337861..6654fbac 100644
+index 8d337861..f6c952fa 100644
 --- a/pcbnew/router/router_tool.cpp
 +++ b/pcbnew/router/router_tool.cpp
 @@ -59,6 +59,8 @@ using namespace std::placeholders;
@@ -650,7 +650,7 @@ index 8d337861..6654fbac 100644
  
      auto diffPairCond =
          [this]( const SELECTION& )
-@@ -771,6 +932,241 @@ void ROUTER_TOOL::saveRouterDebugLog()
+@@ -771,6 +932,244 @@ void ROUTER_TOOL::saveRouterDebugLog()
  }
  
  
@@ -810,6 +810,9 @@ index 8d337861..6654fbac 100644
 +
 +void ROUTER_TOOL::restoreModeAfterFreeAngle()
 +{
++    if( !m_router )
++        return;
++
 +    PNS::ROUTING_SETTINGS& settings = m_router->Settings();
 +
 +    // Not in the middle of a track: the shove state of the track would be stale
@@ -892,7 +895,17 @@ index 8d337861..6654fbac 100644
  void ROUTER_TOOL::handleCommonEvents( TOOL_EVENT& aEvent )
  {
      if( aEvent.Category() == TC_VIEW || aEvent.Category() == TC_MOUSE )
-@@ -1425,6 +1821,8 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
+@@ -1380,6 +1779,9 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
+ 
+ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     PCB_EDIT_FRAME* editFrame = getEditFrame<PCB_EDIT_FRAME>();
+     PCB_LAYER_ID    pcbLayer = getStartLayer( m_startItem );
+     int             pnsLayer = m_iface->GetPNSLayerFromBoardLayer( pcbLayer );
+@@ -1425,6 +1827,8 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
  
      controls()->SetAutoPan( true );
  
@@ -901,11 +914,12 @@ index 8d337861..6654fbac 100644
      if( !m_router->StartRouting( m_startSnapPoint, m_startItem, pnsLayer ) )
      {
          // It would make more sense to leave the net highlighted as the higher-contrast mode
-@@ -1481,6 +1879,11 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+@@ -1481,6 +1885,12 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
      if( !prepareInteractive( aStartPosition ) )
          return;
  
 +    m_fixedDirection.reset();
++    m_fixedDirections.clear();
 +    m_axisDial = false;
 +    m_angleItem = std::make_shared<ROUTE_ANGLE_ITEM>();
 +    getView()->Add( m_angleItem.get() );
@@ -913,16 +927,25 @@ index 8d337861..6654fbac 100644
      auto setCursor =
              [&]()
              {
-@@ -1544,6 +1947,8 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
-                     || evt->IsAction( &ACTIONS::doDelete )
-                     || evt->IsAction( &ACTIONS::undo ) )
+@@ -1546,6 +1956,17 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
          {
-+            m_fixedDirection.reset();
-+
              if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
              {
++                // Back to the direction of the segment that now ends the fixed part, if any
++                VECTOR2I corner = m_router->Placer()->CurrentStart();
++
++                while( !m_fixedDirections.empty() && m_fixedDirections.back().first != corner )
++                    m_fixedDirections.pop_back();
++
++                if( m_fixedDirections.empty() )
++                    m_fixedDirection.reset();
++                else
++                    m_fixedDirection = m_fixedDirections.back().second;
++
                  getViewControls()->WarpMouseCursor( last.value(), true );
-@@ -1605,11 +2010,20 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+                 evt->SetMousePosition( last.value() );
+             }
+@@ -1605,17 +2026,34 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
                  frame()->ShowInfoBarError( m_router->FailureReason(), true );
              }
          }
@@ -939,11 +962,25 @@ index 8d337861..6654fbac 100644
                       || evt->IsAction( &PCB_ACTIONS::routeSingleTrack ) )
          {
              updateEndItem( *evt );
++            VECTOR2I cornerBefore = m_router->Placer()->CurrentStart();
++            std::optional<VECTOR2D> directionBefore = m_fixedDirection;
++
 +            noteFixedDirection();
              bool needLayerSwitch = m_router->IsPlacingVia();
              bool forceCommit = false;
  
-@@ -1696,7 +2110,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+             if( m_router->FixRoute( m_endSnapPoint, m_endItem, false, forceCommit ) )
+                 break;
+ 
++            if( m_router->Placer()->CurrentStart() == cornerBefore )
++                m_fixedDirection = directionBefore;     // Nothing was fixed
++            else if( m_fixedDirection )
++                m_fixedDirections.emplace_back( m_router->Placer()->CurrentStart(), *m_fixedDirection );
++
+             if( needLayerSwitch )
+             {
+                 switchLayerOnViaPlacement();
+@@ -1696,7 +2134,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
      // Reset to normal for next route
      m_iface->SetCommitFlags( 0 );
  
@@ -957,7 +994,27 @@ index 8d337861..6654fbac 100644
  }
  
  
-@@ -2993,6 +3413,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
+@@ -2077,6 +2521,9 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
+ 
+ void ROUTER_TOOL::performDragging( int aMode )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     m_router->ClearViewDecorations();
+ 
+     view()->ClearPreview();
+@@ -2330,6 +2777,9 @@ void ROUTER_TOOL::restoreSelection( const PCB_SELECTION& aOriginalSelection )
+ 
+ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     const PCB_SELECTION selection = m_toolMgr->GetTool<PCB_SELECTION_TOOL>()->GetSelection();
+ 
+     if( selection.Empty() )
+@@ -2993,6 +3443,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
  
          items.emplace_back( _( "Corner Style" ), cornerMode );
  
@@ -970,7 +1027,7 @@ index 8d337861..6654fbac 100644
          switch( m_router->Settings().Mode() )
          {
          case PNS::PNS_MODE::RM_MarkObstacles: mode = _( "Highlight collisions" ); break;
-@@ -3128,4 +3554,8 @@ void ROUTER_TOOL::setTransitions()
+@@ -3128,4 +3584,8 @@ void ROUTER_TOOL::setTransitions()
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerMode90.MakeEvent() );
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc45.MakeEvent() );
      Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc90.MakeEvent() );
@@ -980,7 +1037,7 @@ index 8d337861..6654fbac 100644
 +    Go( &ROUTER_TOOL::handleRoutingAxis,      ACT_ToggleFreeAngle.MakeEvent() );
  }
 diff --git a/pcbnew/router/router_tool.h b/pcbnew/router/router_tool.h
-index 492b164f..87b5510b 100644
+index 492b164f..ebf57759 100644
 --- a/pcbnew/router/router_tool.h
 +++ b/pcbnew/router/router_tool.h
 @@ -23,10 +23,15 @@
@@ -1019,7 +1076,7 @@ index 492b164f..87b5510b 100644
  
      // Returns the board layer ID for the start layer of the router
      PCB_LAYER_ID getStartLayer( const PNS::ITEM* aItem );
-@@ -106,6 +124,14 @@ private:
+@@ -106,6 +124,17 @@ private:
      bool                         m_inRouteSelected;
  
      bool                         m_startWithVia;         // User pressed V before routing started
@@ -1030,6 +1087,9 @@ index 492b164f..87b5510b 100644
 +    bool                         m_axisDial;             // Dialling the routing axis now
 +    double                       m_axisDialRing;         // Inside it the dial is free, outside it snaps
 +    std::optional<VECTOR2D>      m_fixedDirection;       // Unit vector of the last fixed segment
++
++    /// The corner each fixed segment ended on and its direction, to go back on undo
++    std::vector<std::pair<VECTOR2I, VECTOR2D>> m_fixedDirections;
 +    std::optional<PNS::PNS_MODE> m_modeBeforeFreeAngle;  // Router mode to return to after free-angle
  };
  
