@@ -12,15 +12,17 @@ cp -a $WORK/install/. "$OUT/"
 mkdir -p "$OUT/share/kicad"
 cp -a /ucrt64/share/kicad/footprints /ucrt64/share/kicad/symbols /ucrt64/share/kicad/template "$OUT/share/kicad/"
 
-# Python runtime (stdlib + wxPython)
+# Python runtime (stdlib + site-packages)
 PYV=python3.14
 mkdir -p "$OUT/lib/$PYV/site-packages"
 (cd /ucrt64/lib/$PYV && tar cf - --exclude=./site-packages --exclude=./test --exclude=./idlelib \
    --exclude=./tkinter --exclude=./turtledemo --exclude='__pycache__' .) \
    | (cd "$OUT/lib/$PYV" && tar xf -)
-for p in wx six.py packaging; do  # packaging is not installed with newer wxPython
-  [ ! -e /ucrt64/lib/$PYV/site-packages/$p ] || cp -a /ucrt64/lib/$PYV/site-packages/$p "$OUT/lib/$PYV/site-packages/"
-done
+# Everything else in site-packages: wxPython, plus what pydeps.sh installed for IPC-API plugins
+(cd /ucrt64/lib/$PYV/site-packages && tar cf - --exclude='__pycache__' --exclude='./pip*' \
+   --exclude='./setuptools*' --exclude='./wheel*' --exclude='./pkg_resources' --exclude='./_distutils_hack' \
+   --exclude='./vtk*' --exclude='./caca' --exclude='./imath*' .) \
+   | (cd "$OUT/lib/$PYV/site-packages" && tar xf -)
 cp /ucrt64/bin/python.exe /ucrt64/bin/python3.exe /ucrt64/bin/pythonw.exe "$OUT/bin/"
 
 # ngspice (loaded at runtime) + code models, fontconfig + TLS config
