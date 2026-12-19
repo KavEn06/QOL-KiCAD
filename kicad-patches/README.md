@@ -42,8 +42,12 @@ is being shoved.
 Differential pairs, dragging and length tuning are unchanged. A segment that follows a turned axis
 ends off the grid by rounding, as any rotated item does.
 
-Patch `0004` tested on macOS and on Windows (Server 2022, software rendering).
-Patch `0005` has only been built and tried on macOS so far.
+Patch `0004` tested on macOS, on Windows (Server 2022, software rendering) and on Linux.
+Patch `0005` tested on macOS and on Linux.
+
+Linux means Ubuntu 22.04, X11 with KWin (Plasma 5.24), OpenGL canvas on Mesa llvmpipe (software
+rendering). `Alt+A`, `Alt+Shift+A` and `Alt+F` reach KiCad there; KWin only takes Alt+drag, which the
+patches do not use.
 
 ## Build (Linux)
 
@@ -57,6 +61,26 @@ cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DKICAD_BUILD_QA_TESTS=OFF -DKICAD_BUI
 ninja
 KICAD_RUN_FROM_BUILD_DIR=1 ./pcbnew/pcbnew
 ```
+
+To build a `.deb` instead, the scripts are in `linux/`:
+
+```sh
+sh kicad-patches/linux/build.sh     # same steps as above under ~/kb, prefix /opt/kicad-qol
+sh kicad-patches/linux/package.sh   # ~/kb/dist/kicad-qol_10.0.8-qol5~ubuntu22.04_amd64.deb (45 MB)
+```
+
+The package puts the patched KiCad in `/opt/kicad-qol`, beside a stock `kicad` package, and adds
+`kicad-qol`, `pcbnew-qol`, `eeschema-qol` and `kicad-cli-qol` to `/usr/bin`. It is built for the
+distribution it is made on. To install it on Ubuntu 22.04:
+
+```sh
+sudo add-apt-repository ppa:kicad/kicad-10.0-releases   # wxWidgets 3.2 and wxPython come from here
+sudo apt install ./kicad-qol_10.0.8-qol5~ubuntu22.04_amd64.deb
+pcbnew-qol
+```
+
+It uses the symbol and footprint libraries of the stock `kicad-symbols` / `kicad-footprints` packages
+and shares `~/.config/kicad/10.0` with a stock KiCad 10.
 
 ## Build (macOS, Apple Silicon)
 
