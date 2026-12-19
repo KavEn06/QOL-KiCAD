@@ -43,7 +43,8 @@ Differential pairs, dragging and length tuning are unchanged. A segment that fol
 ends off the grid by rounding, as any rotated item does.
 
 Patch `0004` tested on macOS and on Windows (Server 2022, software rendering).
-Patch `0005` has only been built and tried on macOS so far.
+Patch `0005` tested on macOS and on Windows (Server 2022, software rendering); `Alt+A`, `Alt+Shift+A`
+and `Alt+F` reach the router on Windows while a track is being routed.
 
 ## Build (Linux)
 
