@@ -1,0 +1,1106 @@
+From 3a6cd91052e9eb4478c7046f83f12eb040833161 Mon Sep 17 00:00:00 2001
+From: Kavin Nimal <kavinnimal@gmail.com>
+Date: Fri, 18 Dec 2026 23:22:36 -0800
+Subject: [PATCH] Router: tilted routing axis and free-angle routing with a
+ snap circle
+
+Co-Authored-By: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+---
+ pcbnew/router/pns_line_placer.cpp        |  43 ++-
+ pcbnew/router/pns_mouse_trail_tracer.cpp |   5 +-
+ pcbnew/router/pns_optimizer.cpp          |  25 +-
+ pcbnew/router/pns_routing_settings.h     |   8 +
+ pcbnew/router/pns_utils.cpp              |  60 +++
+ pcbnew/router/pns_utils.h                |  13 +
+ pcbnew/router/router_tool.cpp            | 468 ++++++++++++++++++++++-
+ pcbnew/router/router_tool.h              |  29 ++
+ 8 files changed, 617 insertions(+), 34 deletions(-)
+
+diff --git a/pcbnew/router/pns_line_placer.cpp b/pcbnew/router/pns_line_placer.cpp
+index 0acff796..ea010182 100644
+--- a/pcbnew/router/pns_line_placer.cpp
++++ b/pcbnew/router/pns_line_placer.cpp
+@@ -36,10 +36,12 @@
+ #include "pns_topology.h"
+ #include "pns_walkaround.h"
+ #include "pns_mouse_trail_tracer.h"
++#include "pns_utils.h"
+ 
+ 
+ namespace PNS {
+ 
++
+ LINE_PLACER::LINE_PLACER( ROUTER* aRouter ) :
+     PLACEMENT_ALGO( aRouter )
+ {
+@@ -172,7 +174,7 @@ bool LINE_PLACER::handleSelfIntersections()
+         // Clip till the last tail segment before intersection.
+         // Set the direction to the one of this segment.
+         const SEG last = tail.CSegment( n - 1 );
+-        m_direction = DIRECTION_45( last );
++        m_direction = AxisDirection( last, Settings().GetAxisAngle() );
+         tail.Remove( n, -1 );
+         return true;
+     }
+@@ -206,14 +208,14 @@ bool LINE_PLACER::handlePullback()
+     wxASSERT( tail.PointCount() >= 2 );
+ 
+     if( !head.IsPtOnArc( 0 ) )
+-        first_head = DIRECTION_45( head.CSegment( 0 ) );
++        first_head = AxisDirection( head.CSegment( 0 ), Settings().GetAxisAngle() );
+     else
+         first_head = DIRECTION_45( head.CArcs()[head.ArcIndex(0)] );
+ 
+     int lastSegIdx = tail.PointCount() - 2;
+ 
+     if( !tail.IsPtOnArc( lastSegIdx ) )
+-        last_tail = DIRECTION_45( tail.CSegment( lastSegIdx ) );
++        last_tail = AxisDirection( tail.CSegment( lastSegIdx ), Settings().GetAxisAngle() );
+     else
+         last_tail = DIRECTION_45( tail.CArcs()[tail.ArcIndex(lastSegIdx)] );
+ 
+@@ -233,7 +235,7 @@ bool LINE_PLACER::handlePullback()
+         if( !tail.IsArcSegment( lastSegIdx ) )
+         {
+             const SEG& seg = tail.CSegment( lastSegIdx );
+-            m_direction    = DIRECTION_45( seg );
++            m_direction    = AxisDirection( seg, Settings().GetAxisAngle() );
+             PNS_DBG( Dbg(), AddPoint, m_p_start, WHITE, 10000, wxT( "new-pstart [pullback3]" ) );
+ 
+         }
+@@ -288,11 +290,12 @@ bool LINE_PLACER::reduceTail( const VECTOR2I& aEnd )
+     for( int i = tail.SegmentCount() - 1; i >= 0; i-- )
+     {
+         const SEG s = tail.CSegment( i );
+-        DIRECTION_45 dir( s );
++        DIRECTION_45 dir = AxisDirection( s, Settings().GetAxisAngle() );
+ 
+         // calculate a replacement route and check if it matches
+         // the direction of the segment to be replaced
+-        SHAPE_LINE_CHAIN replacement = dir.BuildInitialTrace( s.A, aEnd );
++        SHAPE_LINE_CHAIN replacement = BuildAxisTrace( dir, s.A, aEnd, false, DIRECTION_45::MITERED_45,
++                                                       Settings().GetAxisAngle() );
+ 
+         if( replacement.SegmentCount() < 1 )
+             continue;
+@@ -302,7 +305,7 @@ bool LINE_PLACER::reduceTail( const VECTOR2I& aEnd )
+         if( m_currentNode->CheckColliding( &tmp, ITEM::ANY_T ) )
+             break;
+ 
+-        if( DIRECTION_45( replacement.CSegment( 0 ) ) == dir )
++        if( AxisDirection( replacement.CSegment( 0 ), Settings().GetAxisAngle() ) == dir )
+         {
+             new_start = s.A;
+             new_direction = dir;
+@@ -313,7 +316,8 @@ bool LINE_PLACER::reduceTail( const VECTOR2I& aEnd )
+     if( reduce_index >= 0 )
+     {
+         PNS_DBG( Dbg(), Message, wxString::Format( "Placer: reducing tail: %d" , reduce_index ) );
+-        SHAPE_LINE_CHAIN reducedLine = new_direction.BuildInitialTrace( new_start, aEnd );
++        SHAPE_LINE_CHAIN reducedLine = BuildAxisTrace( new_direction, new_start, aEnd, false,
++                                                       DIRECTION_45::MITERED_45, Settings().GetAxisAngle() );
+ 
+         m_direction = new_direction;
+         tail.Remove( reduce_index + 1, -1 );
+@@ -361,7 +365,7 @@ bool LINE_PLACER::mergeHead()
+     DIRECTION_45 dir_tail, dir_head;
+ 
+     if( !head.IsPtOnArc( 0 ) )
+-        dir_head = DIRECTION_45( head.CSegment( 0 ) );
++        dir_head = AxisDirection( head.CSegment( 0 ), Settings().GetAxisAngle() );
+     else
+         dir_head = DIRECTION_45( head.CArcs()[head.ArcIndex( 0 )] );
+ 
+@@ -371,7 +375,7 @@ bool LINE_PLACER::mergeHead()
+         int lastSegIdx = tail.PointCount() - 2;
+ 
+         if( !tail.IsPtOnArc( lastSegIdx ) )
+-            dir_tail = DIRECTION_45( tail.CSegment( -1 ) );
++            dir_tail = AxisDirection( tail.CSegment( -1 ), Settings().GetAxisAngle() );
+         else
+             dir_tail = DIRECTION_45( tail.CArcs()[tail.ArcIndex( lastSegIdx )] );
+ 
+@@ -386,7 +390,7 @@ bool LINE_PLACER::mergeHead()
+     int lastSegIdx = tail.PointCount() - 2;
+ 
+     if( !tail.IsArcSegment( lastSegIdx ) )
+-        m_direction = DIRECTION_45( tail.CSegment( -1 ) );
++        m_direction = AxisDirection( tail.CSegment( -1 ), Settings().GetAxisAngle() );
+     else
+         m_direction = DIRECTION_45( tail.CArcs()[tail.ArcIndex( lastSegIdx )] );
+ 
+@@ -1054,7 +1058,7 @@ bool LINE_PLACER::optimizeTailHeadTransition()
+             return false;
+ 
+         m_head = linetmp;
+-        m_direction = DIRECTION_45( linetmp.CSegment( 0 ) );
++        m_direction = AxisDirection( linetmp.CSegment( 0 ), Settings().GetAxisAngle() );
+         m_tail.Line().Clear();
+ 
+         return true;
+@@ -1096,7 +1100,7 @@ bool LINE_PLACER::optimizeTailHeadTransition()
+         tail.Replace( -threshold, -1, new_head.CLine() );
+         tail.Simplify();
+ 
+-        m_direction = DIRECTION_45( new_head.CSegment( -1 ) );
++        m_direction = AxisDirection( new_head.CSegment( -1 ), Settings().GetAxisAngle() );
+ 
+         return true;
+     }
+@@ -1410,9 +1414,9 @@ bool LINE_PLACER::Start( const VECTOR2I& aP, ITEM* aStartItem )
+         SEG seg = static_cast<SEGMENT*>( aStartItem )->Seg();
+ 
+         if( aP == seg.A )
+-            lastSegDir = DIRECTION_45( seg.Reversed() );
++            lastSegDir = AxisDirection( seg.Reversed(), Settings().GetAxisAngle() );
+         else if( aP == seg.B )
+-            lastSegDir = DIRECTION_45( seg );
++            lastSegDir = AxisDirection( seg, Settings().GetAxisAngle() );
+     }
+     else if( aStartItem && aStartItem->Kind() == ITEM::SOLID_T &&
+              static_cast<SOLID*>( aStartItem )->Parent()->Type() == PCB_PAD_T )
+@@ -1657,7 +1661,7 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
+ 
+     // TODO: lastDirSeg will be calculated incorrectly if we end on an arc
+     SEG lastDirSeg = ( !fixAll && l.SegmentCount() > 1 ) ? l.CSegment( -2 ) : l.CSegment( -1 );
+-    DIRECTION_45 d_last( lastDirSeg );
++    DIRECTION_45 d_last = AxisDirection( lastDirSeg, Settings().GetAxisAngle() );
+ 
+     int lastV;
+ 
+@@ -2069,9 +2073,9 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
+         else
+         {
+             if( !m_tail.PointCount() )
+-                l = guessedDir.BuildInitialTrace( m_p_start, aP, false, cornerMode );
++                l = BuildAxisTrace( guessedDir, m_p_start, aP, false, cornerMode, Settings().GetAxisAngle() );
+             else
+-                l = m_direction.BuildInitialTrace( m_p_start, aP, false, cornerMode );
++                l = BuildAxisTrace( m_direction, m_p_start, aP, false, cornerMode, Settings().GetAxisAngle() );
+         }
+ 
+         if( l.SegmentCount() > 1 && m_orthoMode )
+@@ -2114,7 +2118,8 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
+ 
+         if( v.PushoutForce( m_currentNode, lead, force, collMask, iterLimit ) )
+         {
+-            SHAPE_LINE_CHAIN line = guessedDir.BuildInitialTrace( m_p_start, aP + force, false, cornerMode );
++            SHAPE_LINE_CHAIN line = BuildAxisTrace( guessedDir, m_p_start, aP + force, false, cornerMode,
++                                                    Settings().GetAxisAngle() );
+             aHead = LINE( aHead, line );
+ 
+             v.SetPos( v.Pos() + force );
+diff --git a/pcbnew/router/pns_mouse_trail_tracer.cpp b/pcbnew/router/pns_mouse_trail_tracer.cpp
+index 3fbcf413..55b4d678 100644
+--- a/pcbnew/router/pns_mouse_trail_tracer.cpp
++++ b/pcbnew/router/pns_mouse_trail_tracer.cpp
+@@ -21,6 +21,7 @@
+ 
+ #include "pns_mouse_trail_tracer.h"
+ #include "pns_router.h"
++#include "pns_utils.h"
+ #include "pns_debug_decorator.h"
+ 
+ namespace PNS {
+@@ -112,7 +113,7 @@ DIRECTION_45 MOUSE_TRAIL_TRACER::GetPosture( const VECTOR2I& aP )
+     DEBUG_DECORATOR* dbg = ROUTER::GetInstance()->GetInterface()->GetDebugDecorator();
+     VECTOR2I         p0 = m_trail.CPoint( 0 );
+     double refLength = SEG( p0, aP ).Length();
+-    SHAPE_LINE_CHAIN straight( DIRECTION_45().BuildInitialTrace( p0, aP, false ) );
++    SHAPE_LINE_CHAIN straight( BuildAxisTrace( DIRECTION_45(), p0, aP, false, DIRECTION_45::MITERED_45, ROUTER::GetInstance()->Settings().GetAxisAngle() ) );
+ 
+     straight.SetClosed( true );
+     straight.Append( m_trail.Reverse() );
+@@ -122,7 +123,7 @@ DIRECTION_45 MOUSE_TRAIL_TRACER::GetPosture( const VECTOR2I& aP )
+ 
+     double areaS = straight.Area();
+ 
+-    SHAPE_LINE_CHAIN diag( DIRECTION_45().BuildInitialTrace( p0, aP, true ) );
++    SHAPE_LINE_CHAIN diag( BuildAxisTrace( DIRECTION_45(), p0, aP, true, DIRECTION_45::MITERED_45, ROUTER::GetInstance()->Settings().GetAxisAngle() ) );
+     diag.Append( m_trail.Reverse() );
+     diag.SetClosed( true );
+     diag.Simplify();
+diff --git a/pcbnew/router/pns_optimizer.cpp b/pcbnew/router/pns_optimizer.cpp
+index 9b4a7237..73d079d0 100644
+--- a/pcbnew/router/pns_optimizer.cpp
++++ b/pcbnew/router/pns_optimizer.cpp
+@@ -43,7 +43,7 @@ namespace PNS {
+ 
+ int COST_ESTIMATOR::CornerCost( const SEG& aA, const SEG& aB )
+ {
+-    DIRECTION_45 dir_a( aA ), dir_b( aB );
++    DIRECTION_45 dir_a = AxisDirection( aA ), dir_b = AxisDirection( aB );
+ 
+     switch( dir_a.Angle( dir_b ) )
+     {
+@@ -498,14 +498,14 @@ bool OPTIMIZER::mergeObtuse( LINE* aLine )
+             const SEG s2 = current_path.CSegment( n + step );
+             SEG s1opt, s2opt;
+ 
+-            if( DIRECTION_45( s1 ).IsObtuse( DIRECTION_45( s2 ) ) )
++            if( AxisDirection( s1 ).IsObtuse( AxisDirection( s2 ) ) )
+             {
+                 VECTOR2I ip = *s1.IntersectLines( s2 );
+ 
+                 s1opt = SEG( s1.A, ip );
+                 s2opt = SEG( ip, s2.B );
+ 
+-                if( DIRECTION_45( s1opt ).IsObtuse( DIRECTION_45( s2opt ) ) )
++                if( AxisDirection( s1opt ).IsObtuse( AxisDirection( s2opt ) ) )
+                 {
+                     SHAPE_LINE_CHAIN opt_path;
+                     opt_path.Append( s1opt.A );
+@@ -692,8 +692,8 @@ bool OPTIMIZER::mergeStep( LINE* aLine, SHAPE_LINE_CHAIN& aCurrentPath, int step
+     DIRECTION_45::CORNER_MODE cornerMode = ROUTER::GetInstance()->Settings().GetCornerMode();
+     bool is90mode = cornerMode == DIRECTION_45::MITERED_90 || cornerMode == DIRECTION_45::ROUNDED_90;
+ 
+-    DIRECTION_45 orig_start( aLine->CSegment( 0 ), is90mode );
+-    DIRECTION_45 orig_end( aLine->CSegment( -1 ), is90mode );
++    DIRECTION_45 orig_start = AxisDirection( aLine->CSegment( 0 ), ROUTER::GetInstance()->Settings().GetAxisAngle(), is90mode );
++    DIRECTION_45 orig_end = AxisDirection( aLine->CSegment( -1 ), ROUTER::GetInstance()->Settings().GetAxisAngle(), is90mode );
+ 
+ 
+     for( int n = 0; n < n_segs - step; n++ )
+@@ -714,7 +714,8 @@ bool OPTIMIZER::mergeStep( LINE* aLine, SHAPE_LINE_CHAIN& aCurrentPath, int step
+ 
+         for( int i = 0; i < 2; i++ )
+         {
+-            SHAPE_LINE_CHAIN bypass = DIRECTION_45().BuildInitialTrace( s1.A, s2.B, i, cornerMode );
++            SHAPE_LINE_CHAIN bypass = BuildAxisTrace( DIRECTION_45(), s1.A, s2.B, i, cornerMode,
++                                                      ROUTER::GetInstance()->Settings().GetAxisAngle() );
+             cost[i] = INT_MAX;
+ 
+             bool ok = false;
+@@ -981,15 +982,16 @@ int OPTIMIZER::smartPadsSingle( LINE* aLine, ITEM* aPad, bool aEnd, int aEndVert
+             for( int diag = 0; diag < 2; diag++ )
+             {
+                 SHAPE_LINE_CHAIN v;
+-                SHAPE_LINE_CHAIN connect = dir.BuildInitialTrace(
+-                        breakout.CLastPoint(), line.CPoint( p ), diag == 0 );
++                SHAPE_LINE_CHAIN connect = BuildAxisTrace( dir,
++                        breakout.CLastPoint(), line.CPoint( p ), diag == 0,
++                        DIRECTION_45::MITERED_45, ROUTER::GetInstance()->Settings().GetAxisAngle() );
+ 
+-                DIRECTION_45 dir_bkout( breakout.CSegment( -1 ) );
++                DIRECTION_45 dir_bkout = AxisDirection( breakout.CSegment( -1 ) );
+ 
+                 if( !connect.SegmentCount() )
+                     continue;
+ 
+-                int ang1 = dir_bkout.Angle( DIRECTION_45( connect.CSegment( 0 ) ) );
++                int ang1 = dir_bkout.Angle( AxisDirection( connect.CSegment( 0 ) ) );
+ 
+                 if( ang1 & ForbiddenAngles )
+                     continue;
+@@ -1138,7 +1140,8 @@ bool OPTIMIZER::fanoutCleanup( LINE* aLine )
+     {
+         for( int i = 0; i < 2; i++ )
+         {
+-            SHAPE_LINE_CHAIN l2 = DIRECTION_45().BuildInitialTrace( p_start, p_end, i, cornerMode );
++            SHAPE_LINE_CHAIN l2 = BuildAxisTrace( DIRECTION_45(), p_start, p_end, i, cornerMode,
++                                                  ROUTER::GetInstance()->Settings().GetAxisAngle() );
+             LINE repl;
+             repl = LINE( *aLine, l2 );
+ 
+diff --git a/pcbnew/router/pns_routing_settings.h b/pcbnew/router/pns_routing_settings.h
+index a2a71276..f36ba3e8 100644
+--- a/pcbnew/router/pns_routing_settings.h
++++ b/pcbnew/router/pns_routing_settings.h
+@@ -27,6 +27,7 @@
+ 
+ #include <settings/nested_settings.h>
+ #include <geometry/direction45.h>
++#include <geometry/eda_angle.h>
+ 
+ #include "time_limit.h"
+ 
+@@ -124,6 +125,12 @@ public:
+ 
+     bool GetFreeAngleMode() const { return m_freeAngleMode; }
+ 
++    /// How far the routing axis is turned from the board's; tracks keep their 45 or 90 degree
++    /// steps but measured from it.  Kept for the session only.
++    const EDA_ANGLE& GetAxisAngle() const { return m_axisAngle; }
++
++    void SetAxisAngle( const EDA_ANGLE& aAngle ) { m_axisAngle = aAngle; }
++
+     void SetFreeAngleMode( bool aEnable ) { m_freeAngleMode = aEnable; }
+ 
+     const DIRECTION_45 InitialDirection() const;
+@@ -168,6 +175,7 @@ private:
+     bool m_smoothDraggedSegments;
+     bool m_allowDRCViolations;
+     bool m_freeAngleMode;
++    EDA_ANGLE m_axisAngle;
+     bool m_snapToTracks;
+     bool m_snapToPads;
+     bool m_optimizeEntireDraggedTrack;
+diff --git a/pcbnew/router/pns_utils.cpp b/pcbnew/router/pns_utils.cpp
+index 45f30237..f5aafb52 100644
+--- a/pcbnew/router/pns_utils.cpp
++++ b/pcbnew/router/pns_utils.cpp
+@@ -546,4 +546,64 @@ void NodeStats( DEBUG_DECORATOR* dbg, wxString label, PNS::NODE *node )
+ }
+ 
+ 
++
++DIRECTION_45 AxisDirection( const SEG& aSeg, const EDA_ANGLE& aAxis, bool a90 )
++{
++    if( aAxis.IsZero() )
++        return DIRECTION_45( aSeg, a90 );
++
++    VECTOR2I vec = aSeg.B - aSeg.A;
++
++    RotatePoint( vec, -aAxis );
++
++    return DIRECTION_45( vec, a90 );
++}
++
++
++DIRECTION_45 AxisDirection( const SEG& aSeg )
++{
++    return AxisDirection( aSeg, ROUTER::GetInstance()->Settings().GetAxisAngle() );
++}
++
++
++const SHAPE_LINE_CHAIN BuildAxisTrace( const DIRECTION_45& aDir, const VECTOR2I& aP0,
++                                       const VECTOR2I& aP1, bool aStartDiagonal,
++                                       DIRECTION_45::CORNER_MODE aMode, const EDA_ANGLE& aAxis )
++{
++    if( aAxis.IsZero() )
++        return aDir.BuildInitialTrace( aP0, aP1, aStartDiagonal, aMode );
++
++    // Build it where the axis is the board's, then turn it back
++    VECTOR2I end = aP1;
++
++    RotatePoint( end, aP0, -aAxis );
++
++    SHAPE_LINE_CHAIN trace = aDir.BuildInitialTrace( aP0, end, aStartDiagonal, aMode );
++
++    trace.Rotate( aAxis, aP0 );
++
++    // Turning back rounds; the trace must still end exactly where it was asked to
++    int last = trace.PointCount() - 1;
++
++    if( last <= 0 || trace.CPoint( last ) == aP1 )
++        return trace;
++
++    if( !trace.IsPtOnArc( last ) )
++    {
++        trace.SetPoint( last, aP1 );
++    }
++    else if( !trace.IsPtOnArc( 0 ) )
++    {
++        // An arc cannot have one end moved: shift the trace, then put its straight start back
++        trace.Move( aP1 - trace.CPoint( last ) );
++        trace.SetPoint( 0, aP0 );
++    }
++    else
++    {
++        return aDir.BuildInitialTrace( aP0, aP1, aStartDiagonal, aMode );
++    }
++
++    return trace;
++}
++
+ }
+diff --git a/pcbnew/router/pns_utils.h b/pcbnew/router/pns_utils.h
+index 4186a436..bca1b95c 100644
+--- a/pcbnew/router/pns_utils.h
++++ b/pcbnew/router/pns_utils.h
+@@ -28,6 +28,8 @@
+ #include <geometry/shape_segment.h>
+ #include <geometry/shape_rect.h>
+ #include <geometry/shape_simple.h>
++#include <geometry/direction45.h>
++#include <geometry/eda_angle.h>
+ 
+ namespace PNS {
+ 
+@@ -70,6 +72,17 @@ const SHAPE_LINE_CHAIN BuildHullForPrimitiveShape( const SHAPE* aShape, int aCle
+ 
+ void NodeStats( DEBUG_DECORATOR* aDbg, wxString aLabel, NODE *aNode );
+ 
++/// The direction of a segment as seen on the routing axis turned by aAxis
++DIRECTION_45 AxisDirection( const SEG& aSeg, const EDA_ANGLE& aAxis, bool a90 = false );
++
++/// The same on the routing axis of the router's settings
++DIRECTION_45 AxisDirection( const SEG& aSeg );
++
++/// DIRECTION_45::BuildInitialTrace() on a routing axis turned by aAxis around aP0
++const SHAPE_LINE_CHAIN BuildAxisTrace( const DIRECTION_45& aDir, const VECTOR2I& aP0,
++                                       const VECTOR2I& aP1, bool aStartDiagonal,
++                                       DIRECTION_45::CORNER_MODE aMode, const EDA_ANGLE& aAxis );
++
+ }
+ 
+ 
+diff --git a/pcbnew/router/router_tool.cpp b/pcbnew/router/router_tool.cpp
+index 8d337861..b93ec258 100644
+--- a/pcbnew/router/router_tool.cpp
++++ b/pcbnew/router/router_tool.cpp
+@@ -59,6 +59,8 @@ using namespace std::placeholders;
+ #include <bitmaps.h>
+ #include <string_utils.h>
+ #include <gal/painter.h>
++#include <preview_items/preview_utils.h>
++#include <view/view.h>
+ #include <tool/tool_action.h>
+ #include <tool/action_menu.h>
+ #include <tool/tool_manager.h>
+@@ -80,6 +82,7 @@ using namespace std::placeholders;
+ #include "pns_itemset.h"
+ #include "pns_logger.h"
+ #include "pns_placement_algo.h"
++#include "pns_line_placer.h"
+ #include "pns_drag_algo.h"
+ 
+ #include "pns_kicad_iface.h"
+@@ -253,6 +256,29 @@ static const TOOL_ACTION ACT_SwitchCornerModeArc45( TOOL_ACTION_ARGS()
+         .FriendlyName( _( "Track Corner Mode Arc 45" ) )
+         .Tooltip( _( "Switch to arc 45° corner when routing tracks." ) ) );
+ 
++static const TOOL_ACTION ACT_SetRoutingAxis( TOOL_ACTION_ARGS()
++        .Name( "pcbnew.InteractiveRouter.SetRoutingAxis" )
++        .Scope( AS_CONTEXT )
++        .DefaultHotkey( MD_ALT + 'A' )
++        .FriendlyName( _( "Set Routing Axis" ) )
++        .Tooltip( _( "Turns the axis the 45° and 90° track directions are measured from. "
++                     "Point the track where the axis should go, then click." ) ) );
++
++static const TOOL_ACTION ACT_ResetRoutingAxis( TOOL_ACTION_ARGS()
++        .Name( "pcbnew.InteractiveRouter.ResetRoutingAxis" )
++        .Scope( AS_CONTEXT )
++        .DefaultHotkey( MD_ALT + MD_SHIFT + 'A' )
++        .FriendlyName( _( "Reset Routing Axis" ) )
++        .Tooltip( _( "Routes along the footprint the track starts on again, or the board's axes." ) ) );
++
++static const TOOL_ACTION ACT_ToggleFreeAngle( TOOL_ACTION_ARGS()
++        .Name( "pcbnew.InteractiveRouter.ToggleFreeAngle" )
++        .Scope( AS_CONTEXT )
++        .DefaultHotkey( MD_ALT + 'F' )
++        .FriendlyName( _( "Free-Angle Routing" ) )
++        .Tooltip( _( "Routes straight to the cursor: any angle near the last corner, 15° steps "
++                     "further out. Highlight Collisions mode only." ) ) );
++
+ static const TOOL_ACTION ACT_SwitchCornerModeArc90( TOOL_ACTION_ARGS()
+         .Name( "pcbnew.InteractiveRouter.SwitchRoundingArc90" )
+         .Scope( AS_CONTEXT )
+@@ -264,13 +290,140 @@ static const TOOL_ACTION ACT_SwitchCornerModeArc90( TOOL_ACTION_ARGS()
+ #define _(s) wxGetTranslation((s))
+ 
+ 
++/**
++ * Angle guides shown while routing: the circle inside which the angle is free, where the
++ * angle is measured from, where the track points now, and the angle next to the cursor.
++ */
++class ROUTE_ANGLE_ITEM : public EDA_ITEM
++{
++public:
++    ROUTE_ANGLE_ITEM() :
++            EDA_ITEM( NOT_USED ),
++            m_ring( 0 ),
++            m_snapped( false ),
++            m_shown( false )
++    {
++    }
++
++    void Set( const VECTOR2D& aCenter, const VECTOR2D& aCursor, double aRing, const EDA_ANGLE& aReference,
++              const EDA_ANGLE& aAngle, bool aSnapped )
++    {
++        m_center = aCenter;
++        m_cursor = aCursor;
++        m_ring = aRing;
++        m_reference = aReference;
++        m_angle = aAngle;
++        m_snapped = aSnapped;
++        m_shown = true;
++    }
++
++    void SetLabels( const wxArrayString& aLabels ) { m_labels = aLabels; }
++
++    void Hide() { m_shown = false; }
++
++    const BOX2I ViewBBox() const override
++    {
++        BOX2I tmp;
++        tmp.SetMaximum();
++        return tmp;
++    }
++
++    std::vector<int> ViewGetLayers() const override
++    {
++        return { LAYER_SELECT_OVERLAY, LAYER_GP_OVERLAY };
++    }
++
++    void ViewDraw( int aLayer, KIGFX::VIEW* aView ) const override
++    {
++        if( !m_shown )
++            return;
++
++        KIGFX::GAL* gal = aView->GetGAL();
++
++        if( aLayer == LAYER_GP_OVERLAY )
++        {
++            KIGFX::COLOR4D base = aView->GetPainter()->GetSettings()->GetLayerColor( LAYER_AUX_ITEMS );
++
++            if( gal->GetClearColor().Distance( base ) < 0.5 )
++                base.Invert();
++
++            // Snapped angles get the green KiCad uses for 45 degree lines
++            bool           dark = aView->GetPainter()->GetSettings()->IsBackgroundDark();
++            KIGFX::COLOR4D snapColor = dark ? KIGFX::COLOR4D( 0.5, 1.0, 0.5, 1.0 ) : KIGFX::COLOR4D( 0.0, 0.7, 0.0, 1.0 );
++            KIGFX::COLOR4D color = m_snapped ? snapColor : base;
++            KIGFX::COLOR4D dim = base.WithAlpha( KIGFX::PREVIEW::PreviewOverlayDeemphAlpha( true ) );
++            double         px = std::abs( aView->ToWorld( 1 ) );
++            double         reach = std::max( m_ring, ( m_cursor - m_center ).EuclideanNorm() );
++
++            auto ray =
++                    []( const EDA_ANGLE& aAngle )
++                    {
++                        return VECTOR2D( std::cos( aAngle.AsRadians() ), -std::sin( aAngle.AsRadians() ) );
++                    };
++
++            KIGFX::GAL_SCOPED_ATTRS scopedAttrs( *gal, KIGFX::GAL_SCOPED_ATTRS::ALL_ATTRS );
++            gal->SetLayerDepth( gal->GetMinDepth() );
++            gal->SetIsFill( false );
++            gal->SetIsStroke( true );
++            gal->SetLineWidth( px );
++            gal->SetStrokeColor( dim );
++
++            for( int i = 0; i < 360; i += 6 )
++            {
++                gal->DrawLine( m_center + ray( EDA_ANGLE( i, DEGREES_T ) ) * m_ring,
++                               m_center + ray( EDA_ANGLE( i + 3, DEGREES_T ) ) * m_ring );
++            }
++
++            gal->DrawLine( m_center, m_center + ray( m_reference ) * reach );
++
++            gal->SetStrokeColor( color );
++            gal->DrawLine( m_center, m_center + ray( m_angle ) * reach );
++
++            EDA_ANGLE delta = ( m_angle - m_reference ).Normalize180();
++            double    radius = std::min( 24 * px, m_ring / 2.0 );
++            int       steps = std::max( 1, int( std::abs( delta.AsDegrees() ) / 3.0 ) );
++            VECTOR2D  prev = m_center + ray( m_reference ) * radius;
++
++            for( int i = 1; i <= steps; i++ )
++            {
++                VECTOR2D next = m_center + ray( m_reference + delta * ( double( i ) / steps ) ) * radius;
++
++                gal->DrawLine( prev, next );
++                prev = next;
++            }
++        }
++
++        if( !m_labels.IsEmpty() )
++        {
++            KIGFX::PREVIEW::DrawTextNextToCursor( aView, m_cursor, m_center - m_cursor, m_labels,
++                                                  aLayer == LAYER_SELECT_OVERLAY );
++        }
++    }
++
++    wxString GetClass() const override { return wxT( "ROUTE_ANGLE_ITEM" ); }
++
++private:
++    VECTOR2D      m_center;
++    VECTOR2D      m_cursor;
++    double        m_ring;
++    EDA_ANGLE     m_reference;
++    EDA_ANGLE     m_angle;
++    bool          m_snapped;
++    bool          m_shown;
++    wxArrayString m_labels;
++};
++
++
+ ROUTER_TOOL::ROUTER_TOOL() :
+         TOOL_BASE( "pcbnew.InteractiveRouter" ),
+         m_lastTargetLayer( UNDEFINED_LAYER ),
+         m_originalActiveLayer( UNDEFINED_LAYER ),
+         m_inRouterTool( false ),
+         m_inRouteSelected( false ),
+-        m_startWithVia( false )
++        m_startWithVia( false ),
++        m_axisManual( false ),
++        m_axisDial( false ),
++        m_axisDialRing( 0 )
+ {
+ }
+ 
+@@ -625,6 +778,9 @@ bool ROUTER_TOOL::Init()
+     submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeArc90, SELECTION_CONDITIONS::ShowAlways );
+ 
+     menu.AddMenu( submenuCornerMode );
++    menu.AddItem( ACT_SetRoutingAxis,                 SELECTION_CONDITIONS::ShowAlways );
++    menu.AddItem( ACT_ResetRoutingAxis,               SELECTION_CONDITIONS::ShowAlways );
++    menu.AddCheckItem( ACT_ToggleFreeAngle,           SELECTION_CONDITIONS::ShowAlways );
+ 
+     // Manage check/uncheck marks in this submenu items
+     auto cornerMode45Cond =
+@@ -656,6 +812,11 @@ bool ROUTER_TOOL::Init()
+     mgr->SetConditions( ACT_SwitchCornerMode90,       CHECK( cornerMode90Cond ) );
+     mgr->SetConditions( ACT_SwitchCornerModeArc45,    CHECK( cornerModeArc45Cond ) );
+     mgr->SetConditions( ACT_SwitchCornerModeArc90,    CHECK( cornerModeArc90Cond ) );
++    mgr->SetConditions( ACT_ToggleFreeAngle,
++                        CHECK( [this]( const SELECTION& )
++                               {
++                                   return m_router->Settings().GetFreeAngleMode();
++                               } ) );
+ 
+     auto diffPairCond =
+         [this]( const SELECTION& )
+@@ -771,6 +932,244 @@ void ROUTER_TOOL::saveRouterDebugLog()
+ }
+ 
+ 
++/// The axis angle that gives the same 45 degree routing directions, within +/-22.5 degrees
++static EDA_ANGLE normalizeAxis( const EDA_ANGLE& aAngle )
++{
++    double deg = std::fmod( aAngle.AsDegrees(), 45.0 );
++
++    if( deg >= 22.5 )
++        deg -= 45.0;
++    else if( deg < -22.5 )
++        deg += 45.0;
++
++    return EDA_ANGLE( deg, DEGREES_T );
++}
++
++
++/// Free inside aRing around aCenter, 15 degree steps from aReference outside it.
++/// @return the angle of aPos seen from aCenter, in KiCad's sense (counter-clockwise on screen)
++static EDA_ANGLE dialAngle( const VECTOR2D& aCenter, const VECTOR2D& aPos, double aRing,
++                            const EDA_ANGLE& aReference, bool* aSnapped )
++{
++    VECTOR2D vec = aPos - aCenter;
++    double   deg = -std::atan2( vec.y, vec.x ) * 180.0 / M_PI;
++
++    *aSnapped = vec.EuclideanNorm() > aRing;
++
++    if( *aSnapped )
++        deg = aReference.AsDegrees() + std::round( ( deg - aReference.AsDegrees() ) / 15.0 ) * 15.0;
++    else
++        deg = std::round( deg * 100.0 ) / 100.0;
++
++    return EDA_ANGLE( deg, DEGREES_T );
++}
++
++
++void ROUTER_TOOL::pickRoutingAxis()
++{
++    m_startAxis = ANGLE_0;
++
++    if( m_startItem && m_startItem->Parent() && m_startItem->Parent()->Type() == PCB_PAD_T )
++    {
++        if( FOOTPRINT* footprint = m_startItem->Parent()->GetParentFootprint() )
++            m_startAxis = normalizeAxis( footprint->GetOrientation() );
++    }
++
++    if( !m_axisManual )
++        m_router->Settings().SetAxisAngle( m_startAxis );
++}
++
++
++void ROUTER_TOOL::noteFixedDirection()
++{
++    if( PNS::LINE_PLACER* placer = dynamic_cast<PNS::LINE_PLACER*>( m_router->Placer() ) )
++    {
++        const PNS::LINE         line = placer->Trace();
++        const SHAPE_LINE_CHAIN& trace = line.CLine();
++
++        if( trace.SegmentCount() > 0 )
++        {
++            SEG last = trace.CSegment( -1 );
++
++            if( last.A != last.B )
++                m_fixedDirection = VECTOR2D( last.B - last.A ).Resize( 1.0 );
++        }
++    }
++}
++
++
++void ROUTER_TOOL::updateEndItem( const TOOL_EVENT& aEvent )
++{
++    TOOL_BASE::updateEndItem( aEvent );
++
++    if( !m_angleItem || !m_router->RoutingInProgress() || !m_router->Placer() )
++        return;
++
++    PNS::ROUTING_SETTINGS& settings = m_router->Settings();
++    VECTOR2D               start = m_router->Placer()->CurrentStart();
++    VECTOR2D               mouse = controls()->GetMousePosition();
++    double                 px = std::abs( getView()->ToWorld( 1 ) );
++    bool                   freeAngle = settings.GetFreeAngleMode() && settings.Mode() == PNS::RM_MarkObstacles
++                                       && m_router->Mode() == PNS::PNS_MODE_ROUTE_SINGLE;
++    bool                   snapped = false;
++
++    if( m_axisDial )
++    {
++        // The track points at the cursor and the axis follows it
++        EDA_ANGLE angle = dialAngle( start, mouse, m_axisDialRing, ANGLE_0, &snapped );
++        VECTOR2D  dir( std::cos( angle.AsRadians() ), -std::sin( angle.AsRadians() ) );
++
++        // The end goes on the dialled direction, so the track shows it as one straight segment
++        m_endItem = nullptr;
++        m_endSnapPoint = KiROUND( start + dir * std::max( 0.0, ( mouse - start ).Dot( dir ) ) );
++        controls()->ForceCursorPosition( true, m_endSnapPoint );
++
++        settings.SetAxisAngle( normalizeAxis( angle ) );
++        m_axisManual = true;
++        m_angleItem->Set( start, m_endSnapPoint, m_axisDialRing, ANGLE_0, angle, snapped );
++        wxArrayString labels;
++
++        labels.Add( wxString::Format( _( "Axis %.2f°" ), settings.GetAxisAngle().AsDegrees() ) );
++        m_angleItem->SetLabels( labels );
++    }
++    else if( freeAngle )
++    {
++        // Near the last corner the segment is free; further out it turns in 15 degree steps
++        // from the segment before it
++        double    ring = 60.0 * px;
++        EDA_ANGLE reference = settings.GetAxisAngle();
++
++        if( m_fixedDirection )
++            reference = EDA_ANGLE( -std::atan2( m_fixedDirection->y, m_fixedDirection->x ) * 180.0 / M_PI, DEGREES_T );
++
++        EDA_ANGLE angle = dialAngle( start, mouse, ring, reference, &snapped );
++
++        if( m_endItem )
++        {
++            // Landing on a pad or track wins over the angle
++            VECTOR2D vec = VECTOR2D( m_endSnapPoint ) - start;
++
++            angle = EDA_ANGLE( -std::atan2( vec.y, vec.x ) * 180.0 / M_PI, DEGREES_T );
++            snapped = false;
++        }
++        else if( snapped )
++        {
++            VECTOR2D dir( std::cos( angle.AsRadians() ), -std::sin( angle.AsRadians() ) );
++            double   along = std::max( 0.0, ( mouse - start ).Dot( dir ) );
++
++            m_endSnapPoint = KiROUND( start + dir * along );
++            controls()->ForceCursorPosition( true, m_endSnapPoint );
++        }
++        else
++        {
++            VECTOR2D vec = VECTOR2D( m_endSnapPoint ) - start;
++
++            if( vec.EuclideanNorm() > 0 )
++                angle = EDA_ANGLE( -std::atan2( vec.y, vec.x ) * 180.0 / M_PI, DEGREES_T );
++        }
++
++        EDA_ANGLE delta = ( angle - reference ).Normalize180();
++
++        m_angleItem->Set( start, m_endSnapPoint, ring, reference, angle, snapped );
++        wxArrayString labels;
++
++        labels.Add( wxString::Format( wxT( "θ %.2f°" ), EDA_ANGLE( angle ).Normalize180().AsDegrees() ) );
++        labels.Add( wxString::Format( wxT( "Δθ %.2f°" ), delta.AsDegrees() ) );
++        m_angleItem->SetLabels( labels );
++    }
++    else
++    {
++        m_angleItem->Hide();
++    }
++
++    getView()->Update( m_angleItem.get() );
++}
++
++
++void ROUTER_TOOL::restoreModeAfterFreeAngle()
++{
++    if( !m_router )
++        return;
++
++    PNS::ROUTING_SETTINGS& settings = m_router->Settings();
++
++    // Not in the middle of a track: the shove state of the track would be stale
++    if( !m_modeBeforeFreeAngle || settings.GetFreeAngleMode() || m_router->RoutingInProgress() )
++        return;
++
++    if( settings.Mode() == PNS::RM_MarkObstacles )
++        settings.SetMode( *m_modeBeforeFreeAngle );
++
++    m_modeBeforeFreeAngle.reset();
++}
++
++
++int ROUTER_TOOL::handleRoutingAxis( const TOOL_EVENT& aEvent )
++{
++    PNS::ROUTING_SETTINGS& settings = m_router->Settings();
++    bool                   routing = m_router->RoutingInProgress() && m_angleItem;
++
++    if( aEvent.IsAction( &ACT_ToggleFreeAngle ) )
++    {
++        // Free-angle routing only works in Highlight Collisions mode: go there, and come back
++        // after.  A track being shoved keeps its mode, as its previewed shoves would be kept too.
++        if( !settings.GetFreeAngleMode() && settings.Mode() == PNS::RM_Shove && m_router->RoutingInProgress() )
++        {
++            frame()->ShowInfoBarMsg( _( "Finish this track first: free-angle routing cannot start "
++                                        "in the middle of a shoved track." ) );
++            return 0;
++        }
++
++        settings.SetFreeAngleMode( !settings.GetFreeAngleMode() );
++
++        if( settings.GetFreeAngleMode() && settings.Mode() != PNS::RM_MarkObstacles )
++        {
++            m_modeBeforeFreeAngle = settings.Mode();
++            settings.SetMode( PNS::RM_MarkObstacles );
++        }
++        else if( !settings.GetFreeAngleMode() )
++        {
++            restoreModeAfterFreeAngle();
++        }
++    }
++    else if( aEvent.IsAction( &ACT_ResetRoutingAxis ) )
++    {
++        m_axisManual = false;
++        m_axisDial = false;
++        settings.SetAxisAngle( routing ? m_startAxis : ANGLE_0 );
++    }
++    else if( aEvent.IsAction( &ACT_SetRoutingAxis ) )
++    {
++        if( !routing )
++        {
++            frame()->ShowInfoBarMsg( _( "Start a track first, then set the routing axis." ) );
++            return 0;
++        }
++
++        m_axisDial = !m_axisDial;
++
++        if( m_axisDial )
++        {
++            // Like the rotate handle: the distance at which the dial is grabbed is its circle
++            VECTOR2D start = m_router->Placer()->CurrentStart();
++            double   px = std::abs( getView()->ToWorld( 1 ) );
++
++            m_axisDialRing = std::max( 30.0 * px, ( VECTOR2D( controls()->GetMousePosition() ) - start ).EuclideanNorm() );
++        }
++    }
++
++    UpdateMessagePanel();
++
++    if( routing )
++    {
++        updateEndItem( aEvent );
++        m_router->Move( m_endSnapPoint, m_endItem );        // refresh
++    }
++
++    return 0;
++}
++
++
+ void ROUTER_TOOL::handleCommonEvents( TOOL_EVENT& aEvent )
+ {
+     if( aEvent.Category() == TC_VIEW || aEvent.Category() == TC_MOUSE )
+@@ -1380,6 +1779,9 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
+ 
+ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     PCB_EDIT_FRAME* editFrame = getEditFrame<PCB_EDIT_FRAME>();
+     PCB_LAYER_ID    pcbLayer = getStartLayer( m_startItem );
+     int             pnsLayer = m_iface->GetPNSLayerFromBoardLayer( pcbLayer );
+@@ -1425,6 +1827,8 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
+ 
+     controls()->SetAutoPan( true );
+ 
++    pickRoutingAxis();
++
+     if( !m_router->StartRouting( m_startSnapPoint, m_startItem, pnsLayer ) )
+     {
+         // It would make more sense to leave the net highlighted as the higher-contrast mode
+@@ -1481,6 +1885,12 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+     if( !prepareInteractive( aStartPosition ) )
+         return;
+ 
++    m_fixedDirection.reset();
++    m_fixedDirections.clear();
++    m_axisDial = false;
++    m_angleItem = std::make_shared<ROUTE_ANGLE_ITEM>();
++    getView()->Add( m_angleItem.get() );
++
+     auto setCursor =
+             [&]()
+             {
+@@ -1544,8 +1954,23 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+                     || evt->IsAction( &ACTIONS::doDelete )
+                     || evt->IsAction( &ACTIONS::undo ) )
+         {
+-            if( std::optional<VECTOR2I> last = m_router->UndoLastSegment() )
++            std::optional<VECTOR2I> last = m_router->UndoLastSegment();
++
++            // Back to the direction of the segment that now ends the fixed part, if any.  The
++            // undo can have removed a segment without giving a position back.
++            VECTOR2I corner = m_router->Placer()->CurrentStart();
++
++            while( !m_fixedDirections.empty() && m_fixedDirections.back().first != corner )
++                m_fixedDirections.pop_back();
++
++            if( m_fixedDirections.empty() )
++                m_fixedDirection.reset();
++            else
++                m_fixedDirection = m_fixedDirections.back().second;
++
++            if( last )
+             {
++
+                 getViewControls()->WarpMouseCursor( last.value(), true );
+                 evt->SetMousePosition( last.value() );
+             }
+@@ -1605,17 +2030,34 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+                 frame()->ShowInfoBarError( m_router->FailureReason(), true );
+             }
+         }
++        else if( m_axisDial && ( evt->IsClick( BUT_LEFT ) || evt->IsDrag( BUT_LEFT ) ) )
++        {
++            // The click sets the axis; it does not place a corner
++            m_axisDial = false;
++            UpdateMessagePanel();
++            updateEndItem( *evt );
++            m_router->Move( m_endSnapPoint, m_endItem );
++        }
+         else if( evt->IsClick( BUT_LEFT )
+                      || evt->IsDrag( BUT_LEFT )
+                      || evt->IsAction( &PCB_ACTIONS::routeSingleTrack ) )
+         {
+             updateEndItem( *evt );
++            VECTOR2I cornerBefore = m_router->Placer()->CurrentStart();
++            std::optional<VECTOR2D> directionBefore = m_fixedDirection;
++
++            noteFixedDirection();
+             bool needLayerSwitch = m_router->IsPlacingVia();
+             bool forceCommit = false;
+ 
+             if( m_router->FixRoute( m_endSnapPoint, m_endItem, false, forceCommit ) )
+                 break;
+ 
++            if( m_router->Placer()->CurrentStart() == cornerBefore )
++                m_fixedDirection = directionBefore;     // Nothing was fixed
++            else if( m_fixedDirection )
++                m_fixedDirections.emplace_back( m_router->Placer()->CurrentStart(), *m_fixedDirection );
++
+             if( needLayerSwitch )
+             {
+                 switchLayerOnViaPlacement();
+@@ -1696,7 +2138,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+     // Reset to normal for next route
+     m_iface->SetCommitFlags( 0 );
+ 
++    getView()->Remove( m_angleItem.get() );
++    m_angleItem.reset();
++    m_axisDial = false;
++
+     finishInteractive();
++    restoreModeAfterFreeAngle();
++    UpdateMessagePanel();
+ }
+ 
+ 
+@@ -2077,6 +2525,9 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
+ 
+ void ROUTER_TOOL::performDragging( int aMode )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     m_router->ClearViewDecorations();
+ 
+     view()->ClearPreview();
+@@ -2330,6 +2781,9 @@ void ROUTER_TOOL::restoreSelection( const PCB_SELECTION& aOriginalSelection )
+ 
+ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
+ {
++    // A free-angle toggle during the last route or drag may have left this pending
++    restoreModeAfterFreeAngle();
++
+     const PCB_SELECTION selection = m_toolMgr->GetTool<PCB_SELECTION_TOOL>()->GetSelection();
+ 
+     if( selection.Empty() )
+@@ -2993,6 +3447,12 @@ void ROUTER_TOOL::UpdateMessagePanel()
+ 
+         items.emplace_back( _( "Corner Style" ), cornerMode );
+ 
++        if( !m_router->Settings().GetAxisAngle().IsZero() )
++        {
++            items.emplace_back( _( "Routing Axis" ),
++                                wxString::Format( wxT( "%.2f°" ), m_router->Settings().GetAxisAngle().AsDegrees() ) );
++        }
++
+         switch( m_router->Settings().Mode() )
+         {
+         case PNS::PNS_MODE::RM_MarkObstacles: mode = _( "Highlight collisions" ); break;
+@@ -3128,4 +3588,8 @@ void ROUTER_TOOL::setTransitions()
+     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerMode90.MakeEvent() );
+     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc45.MakeEvent() );
+     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc90.MakeEvent() );
++
++    Go( &ROUTER_TOOL::handleRoutingAxis,      ACT_SetRoutingAxis.MakeEvent() );
++    Go( &ROUTER_TOOL::handleRoutingAxis,      ACT_ResetRoutingAxis.MakeEvent() );
++    Go( &ROUTER_TOOL::handleRoutingAxis,      ACT_ToggleFreeAngle.MakeEvent() );
+ }
+diff --git a/pcbnew/router/router_tool.h b/pcbnew/router/router_tool.h
+index 492b164f..ebf57759 100644
+--- a/pcbnew/router/router_tool.h
++++ b/pcbnew/router/router_tool.h
+@@ -23,10 +23,15 @@
+ #ifndef __ROUTER_TOOL_H
+ #define __ROUTER_TOOL_H
+ 
++#include <memory>
++#include <optional>
++
+ #include "pns_tool_base.h"
+ 
+ class PCB_SELECTION_TOOL;
+ 
++class ROUTE_ANGLE_ITEM;
++
+ class ROUTER_TOOL : public PNS::TOOL_BASE
+ {
+ public:
+@@ -78,6 +83,19 @@ private:
+     void handleCommonEvents( TOOL_EVENT& evt );
+     int handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia );
+     int handlePnSCornerModeChange( const TOOL_EVENT& aEvent );
++    int handleRoutingAxis( const TOOL_EVENT& aEvent );
++
++    /// Back to the router mode free-angle routing was switched on in, once no track is being routed.
++    void restoreModeAfterFreeAngle();
++
++    /// Set the routing axis of a route starting on m_startItem: its footprint's, unless dialled.
++    void pickRoutingAxis();
++
++    /// The usual end point, then the routing axis dial and the free-angle snap circle.
++    void updateEndItem( const TOOL_EVENT& aEvent ) override;
++
++    /// Remember the direction of the segment about to be fixed, for the free-angle snap.
++    void noteFixedDirection();
+ 
+     // Returns the board layer ID for the start layer of the router
+     PCB_LAYER_ID getStartLayer( const PNS::ITEM* aItem );
+@@ -106,6 +124,17 @@ private:
+     bool                         m_inRouteSelected;
+ 
+     bool                         m_startWithVia;         // User pressed V before routing started
++
++    std::shared_ptr<ROUTE_ANGLE_ITEM> m_angleItem;       // Angle guides while routing
++    bool                         m_axisManual;           // Routing axis was dialled by the user
++    EDA_ANGLE                    m_startAxis;            // Axis of the footprint this route started on
++    bool                         m_axisDial;             // Dialling the routing axis now
++    double                       m_axisDialRing;         // Inside it the dial is free, outside it snaps
++    std::optional<VECTOR2D>      m_fixedDirection;       // Unit vector of the last fixed segment
++
++    /// The corner each fixed segment ended on and its direction, to go back on undo
++    std::vector<std::pair<VECTOR2I, VECTOR2D>> m_fixedDirections;
++    std::optional<PNS::PNS_MODE> m_modeBeforeFreeAngle;  // Router mode to return to after free-angle
+ };
+ 
+ #endif
+-- 
+2.50.1 (Apple Git-155)
+
