@@ -20,7 +20,7 @@ mkdir -p "$OUT/lib/$PYV/site-packages"
    | (cd "$OUT/lib/$PYV" && tar xf -)
 # Everything else in site-packages: wxPython, plus what pydeps.sh installed for IPC-API plugins
 (cd /ucrt64/lib/$PYV/site-packages && tar cf - --exclude='__pycache__' --exclude='./pip*' \
-   --exclude='./setuptools*' --exclude='./wheel*' --exclude='./pkg_resources' --exclude='./_distutils_hack' \
+   --exclude='./setuptools*' --exclude='./wheel*' --exclude='./pkg_resources' --exclude='./_distutils_hack' --exclude='./distutils-precedence.pth' \
    --exclude='./vtk*' --exclude='./caca' --exclude='./imath*' .) \
    | (cd "$OUT/lib/$PYV/site-packages" && tar xf -)
 cp /ucrt64/bin/python.exe /ucrt64/bin/python3.exe /ucrt64/bin/pythonw.exe "$OUT/bin/"
