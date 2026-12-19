@@ -1,4 +1,4 @@
-# KiCad patches: joined Edge.Cuts shapes follow live, rotate handle
+# KiCad patches: joined Edge.Cuts shapes follow live, rotate handle, angled routing
 
 Patches against KiCad **10.0.8** (tag `10.0.8`) that change KiCad itself, not the plugin.
 While you drag a point of a line or arc, or move shapes with the Move tool, other lines and arcs
@@ -20,7 +20,27 @@ at a quarter turn it stays a rectangle. The same is not done for rectangles insi
 
 Patches `0001`-`0003` tested on Linux (Ubuntu 22.04), on macOS 26 (Apple Silicon; the macOS build targets macOS 15 and later),
 and on Windows x64 (built and GUI-tested on Windows Server 2022, build 20348).
-Patch `0004` has only been built and tried on macOS so far.
+Patch `0005` lets the interactive router leave KiCad's fixed 0/45/90 degree directions, while routing
+a single track:
+
+- **Tilted routing axis.** The 45 and 90 degree steps are measured from an axis that can be turned.
+  A track started on a pad takes the axis of that pad's footprint, so a part placed at 30 degrees routes
+  along its own sides. `Alt+A` (Set Routing Axis) turns it by hand: the track points straight at the
+  cursor, free inside the dashed circle through the point where you pressed the key and in 15 degree
+  steps outside it; click to keep the axis (the click places no corner). `Alt+Shift+A` goes back to the
+  footprint's or the board's axis. The status bar shows the axis when it is not zero.
+- **Free-angle routing with a snap circle.** `Alt+F` switches KiCad's free-angle mode on and off. Near
+  the last corner the segment goes to the cursor at any angle; further out it turns in 15 degree steps
+  from the segment before it, with the angle shown next to the cursor. Landing on a pad or track wins
+  over the angle.
+
+Limits: the tilted axis is used for the track being pulled and for tidying it up, but walking around or
+shoving an obstacle still follows the obstacle's ordinary 45 degree outline. Free-angle routing only
+works in Highlight Collisions mode, as in stock KiCad, so `Alt+F` switches to that mode and back.
+Differential pairs, dragging and length tuning are unchanged. A segment that follows a turned axis
+ends off the grid by rounding, as any rotated item does.
+
+Patches `0004` and `0005` have only been built and tried on macOS so far.
 
 ## Build (Linux)
 
