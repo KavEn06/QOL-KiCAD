@@ -20,7 +20,7 @@ at a quarter turn it stays a rectangle. The same is not done for rectangles insi
 
 Patches `0001`-`0003` tested on Linux (Ubuntu 22.04), on macOS 26 (Apple Silicon; the macOS build targets macOS 15 and later),
 and on Windows x64 (built and GUI-tested on Windows Server 2022, build 20348).
-Patch `0004` has only been built and tried on macOS so far.
+Patch `0004` tested on macOS and on Windows (Server 2022, software rendering).
 
 ## Build (Linux)
 
@@ -104,7 +104,7 @@ xattr -dr com.apple.quarantine /Applications/KiCad.app
 
 ## Build (Windows 11, x64)
 
-Built natively on Windows with [MSYS2](https://www.msys2.org/) **UCRT64** (GCC 16, wxWidgets 3.2.11,
+Built natively on Windows with [MSYS2](https://www.msys2.org/) **UCRT64** (GCC 16, wxWidgets 3.4.0,
 OpenCASCADE 7.9.3, nng 1.12, Python 3.14), the same toolchain and dependencies as MSYS2's own
 `mingw-w64-ucrt-x86_64-kicad` 10.0.8 package, not MSVC/vcpkg (which builds every dependency from
 source and takes hours longer). MSYS2's MinGW patches for that package are applied too. The result
@@ -118,8 +118,12 @@ Scripts are in `windows/`:
   symbol/footprint/template libraries, a trimmed Python 3.14 + wxPython, ngspice, and every MinGW
   DLL found by `ntldd`, then zips it. The 3D model library (multi-GB) is **not** included: the 3D
   viewer shows no component models.
-  IPC-API (new-style) Python plugins cannot create their environment with this MSYS2 Python
-  (its venvs use `bin\` but KiCad looks for `Scripts\pythonw.exe`); legacy SWIG plugins work.
+- `pydeps.sh`: builds the Python packages the QOL-KiCAD plugin needs (`kicad-python`, `ezdxf` and
+  their dependencies) for MinGW Python so `package.sh` can bundle them. PyPI has no wheels for
+  MinGW Python and KiCad installs a plugin's requirements with `--only-binary`, so IPC-API
+  plugins only work with packages that are already in the bundled Python.
+- `mingw-python-venv.patch`: KiCad patch so the plugin environments MinGW Python creates
+  (`bin\pythonw.exe`, not `Scripts\pythonw.exe`) are found. Without it IPC-API plugins never start.
 - `kicad-qol.nsi`: optional NSIS installer around that tree (Start Menu shortcuts + uninstaller).
 
 ```sh
@@ -128,7 +132,7 @@ pacman -Syu   # repeat until nothing is left to update
 P=mingw-w64-ucrt-x86_64
 pacman -S --needed git base-devel $P-toolchain $P-cmake $P-ninja $P-pkgconf $P-boost $P-doxygen $P-swig \
   $P-abseil-cpp $P-cairo $P-curl $P-freeglut $P-glew $P-glm $P-nng $P-protobuf $P-libgit2 $P-ngspice \
-  $P-python $P-opencascade $P-openssl $P-wxPython $P-wxwidgets3.2-msw $P-wxwidgets3.2-msw-libs $P-zlib \
+  $P-python $P-opencascade $P-openssl $P-wxPython $P-wxwidgets3.4-msw $P-wxwidgets3.4-msw-libs $P-zlib \
   $P-kicad-footprints $P-kicad-symbols $P-kicad-templates $P-ntldd $P-7zip $P-nsis
 
 # 2. Patched source: KiCad 10.0.8 + these patches + MSYS2's MinGW patches
@@ -139,10 +143,12 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/msys2/MINGW-p
 cd kicad
 git am /path/to/QOL-KiCAD/kicad-patches/*.patch
 for p in 002 003 004 006 007 009; do patch -Np1 -i ../MINGW-packages/mingw-w64-kicad/$p-*.patch; done
+patch -Np1 -i /path/to/QOL-KiCAD/kicad-patches/windows/mingw-python-venv.patch
 cd ..
 
 # 3. Build, package (zip), optional installer
 bash /path/to/QOL-KiCAD/kicad-patches/windows/build.sh
+bash /path/to/QOL-KiCAD/kicad-patches/windows/pydeps.sh
 bash /path/to/QOL-KiCAD/kicad-patches/windows/package.sh
 makensis -DSRC='C:\kb\dist\KiCad-10.0.8-qol-win64' \
   -DOUTFILE='C:\kb\dist\KiCad-10.0.8-qol-win64-setup.exe' /path/to/QOL-KiCAD/kicad-patches/windows/kicad-qol.nsi

@@ -1,0 +1,40 @@
+diff --git a/scripting/python_manager.cpp b/scripting/python_manager.cpp
+index 2848c7dd..76767a8c 100644
+--- a/scripting/python_manager.cpp
++++ b/scripting/python_manager.cpp
+@@ -241,6 +241,17 @@ std::optional<wxString> PYTHON_MANAGER::GetVirtualPython( const wxString& aNames
+ #ifdef _WIN32
+     python.AppendDir( "Scripts" );
+     python.SetFullName( "pythonw.exe" );
++
++    // MinGW (MSYS2) Python lays its venvs out like POSIX: bin\ instead of Scripts\.
++    if( !python.FileExists() )
++    {
++        wxFileName mingwPython( python );
++        mingwPython.RemoveLastDir();
++        mingwPython.AppendDir( "bin" );
++
++        if( mingwPython.FileExists() )
++            python = mingwPython;
++    }
+ #else
+     python.AppendDir( "bin" );
+     python.SetFullName( "python" );
+@@ -260,6 +271,17 @@ static wxString venvPythonPath( const wxString& aEnvPath )
+ #ifdef _WIN32
+     python.AppendDir( "Scripts" );
+     python.SetFullName( "pythonw.exe" );
++
++    // MinGW (MSYS2) Python lays its venvs out like POSIX: bin\ instead of Scripts\.
++    if( !python.FileExists() )
++    {
++        wxFileName mingwPython( python );
++        mingwPython.RemoveLastDir();
++        mingwPython.AppendDir( "bin" );
++
++        if( mingwPython.FileExists() )
++            python = mingwPython;
++    }
+ #else
+     python.AppendDir( "bin" );
+     python.SetFullName( "python" );
