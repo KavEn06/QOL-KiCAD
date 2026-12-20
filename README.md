@@ -2,7 +2,8 @@
 
 <p align="center">
   <b>Sketch board outlines in KiCad the way you sketch in Fusion 360.</b><br>
-  Draw, dimension, fillet and import DXF in a CAD-style sketch window, then drop the result on the board as a group you can reopen and edit.
+  Draw, dimension, fillet and import DXF in a CAD-style sketch window, then drop the result on the board as a group you can reopen and edit.<br>
+  Plus an optional patched KiCad with a drag-to-rotate handle and routing at any angle.
 </p>
 
 <p align="center">
@@ -31,16 +32,24 @@
   <br><sub>A sketch group on the board. Click it once and the Edit sketch button appears next to the pointer.</sub>
 </p>
 
+QOL-KiCAD has two parts, and you can use the first without the second:
+
+| | What it is | What it adds |
+|---|---|---|
+| **Plugin** | A normal KiCad plugin, installed from a zip | The Sketch window and the outline tools above |
+| **Patched KiCad** (optional) | KiCad 10.0.8 built with the five patches in [`kicad-patches/`](kicad-patches/README.md) | A rotate handle, angled routing, and joined edges that follow while you drag |
+
 ## Contents
 
 - [Install](#install)
 - [PCB editor tools](#pcb-editor-tools)
 - [Sketch](#sketch)
+- [Patched KiCad](#patched-kicad)
 - [Development](#development)
 
-Requires KiCad 9 or newer with the IPC API enabled (Preferences > Plugins > Enable KiCad API). Sketch needs KiCad 10. Developed and tested on KiCad 10.
-
 ## Install
+
+The plugin needs KiCad 9 or newer with the IPC API enabled (Preferences > Plugins > Enable KiCad API). Sketch needs KiCad 10. Developed and tested on KiCad 10.
 
 1. Download `qol-kicad-<version>.zip` from the [latest release](https://github.com/KavEn06/QOL-KiCAD/releases/latest). Do not unzip it.
 2. In KiCad's main window open **Plugin and Content Manager**, press **Install from File...** and pick the zip.
@@ -64,11 +73,11 @@ All buttons appear in the PCB editor's top toolbar and work on Edge.Cuts lines, 
 | <picture><source media="(prefers-color-scheme: dark)" srcset="icons/import_dxf_dark_48.png"><img src="icons/import_dxf_48.png" width="24" alt=""></picture> | **Import DXF as outline** | Reads a DXF onto Edge.Cuts and cleans it up: joins gaps, removes duplicates, turns runs of short segments back into arcs. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="icons/live_follow_dark_48.png"><img src="icons/live_follow_48.png" width="24" alt=""></picture> | **Live follow (toggle)** | While on, edges joined to an edge or corner you move are re-attached when you release the mouse. |
 
-Live follow reacts after the move, not during the drag: KiCad's plugin API has no access to the mouse. Undoing its step leaves the edges detached.
+Live follow reacts after the move, not during the drag: KiCad's plugin API has no access to the mouse. Undoing its step leaves the edges detached. The [patched KiCad](#patched-kicad) follows live during the drag.
 
 ## Sketch
 
-Sketch needs KiCad 10 or newer. It opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. The green check mark (**Finish sketch**) puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
+Sketch opens a separate drawing window. The board outline is shown as a dashed grey reference that you can snap to. The green check mark (**Finish sketch**) puts the sketch on the board as a group named `QOL sketch: <name>`, on the layer chosen in the window (Edge.Cuts by default).
 
 To edit a group later, select it in the PCB editor and press Sketch. Its lines, arcs and circles open at their board position, and the green check mark (**Update group**) replaces them in place. Any group of lines, arcs and circles can be opened this way, also one made by hand. Other members of the group (text, footprints, tracks) are left alone.
 
@@ -109,6 +118,8 @@ Fillet and chamfer work between any two edges: lines, arcs and circles. Click th
 
 The tools are icons in the toolbar along the top, in named segments (Select, Create, Modify, Constraints, Inspect, Insert, View), drawn in the PCB editor's icon style. A button with a mark in its corner holds several tools (for example the three rectangles): it shows the last one used, and a long press or right click lists the others. Hover over a button for its name, key and what to click. The panel on the right has the green check mark that finishes the sketch, the group name and the layer: a square in the colour KiCad draws that layer in; click it to pick another layer. Grid and the shortcut layout are in the bar at the bottom, next to **Cancel**. Tab reaches the toolbar; Left and Right move along it, Space presses a button and Down opens its list. **Insert DXF** places a cleaned-up DXF in the sketch. **Shape by size...** places a rounded rectangle, slot or regular polygon.
 
+Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
+
 ### Snaps
 
 Points snap to ends, midpoints, centres, crossings, edges and the grid. While drawing a line it also snaps:
@@ -123,8 +134,6 @@ A small symbol at the cursor shows which snap applies.
 ### Construction lines
 
 **Construction lines** are orange dashed guides to snap to. Press the Construction button (X, or Q in the Onshape layout) to draw new edges as construction lines, or with edges selected to switch them. They are never put on the board. They are saved per group in `<board>.qol-sketch.json` next to the board file, and come back when the group is opened again, so the board has to be saved to a file to keep them. Undo in the PCB editor does not bring back changes to construction lines.
-
-Scroll to zoom, drag with the right or middle button to pan, Ctrl/Cmd+Z to undo.
 
 ### Shortcuts
 
@@ -153,6 +162,57 @@ Esc goes back to Select. Fusion and SolidWorks have few sketch keys of their own
 The sketch has no saved constraints yet: snaps and dimensions are applied when used and not kept afterwards.
 
 Undo in the PCB editor: a new group, or an edit that adds shapes, takes two undo steps (KiCad's plugin API cannot create shapes and group them in one step). Other edits are one step.
+
+## Patched KiCad
+
+Some things a plugin cannot do, because KiCad's plugin API has no access to the canvas or the mouse. Those are patches to KiCad 10.0.8 itself. The plugin works the same in stock KiCad and in the patched build.
+
+### Rotate handle
+
+<p align="center">
+  <img src="docs/rotate-handle.png" width="700" alt="A footprint being turned with the rotate handle, snapped to -60 degrees, with the angle readout next to the pointer">
+</p>
+
+Select anything in the PCB editor, one item or several, and a round handle appears on a short stalk above it. Drag it to turn the selection around its centre (a lone footprint turns around its anchor).
+
+- The dashed circle goes through the point where you grabbed the handle. Inside it the selection turns freely to any angle; outside it the angle snaps to 15° steps and the guides turn green.
+- `θ` and `Δθ` show next to the pointer.
+- One drag is one undo step. Locked items get the handle only with Override locks on.
+
+Reference images only turn by quarter turns. A rectangle left at any other angle becomes a polygon, as with KiCad's own Rotate.
+
+### Angled routing
+
+<p align="center">
+  <img src="docs/angled-routing.png" width="700" alt="A track routed from a footprint placed at 30 degrees, with a free-angle segment snapped to 30 degrees and the angle readout">
+</p>
+
+KiCad's router only goes in 45° steps from the board's axes. While routing a single track, the patched router can leave them:
+
+| Key | What it does |
+|---|---|
+| (none) | A track started on a pad follows that footprint's angle, so a part placed at 30° routes along its own sides. |
+| `Alt+A` | Turn the routing axis by hand: the track points at the cursor, free inside the dashed circle and in 15° steps outside it. Click to keep the axis. |
+| `Alt+Shift+A` | Go back to the footprint's axis. |
+| `Alt+F` | Free angle on or off. Near the last corner the segment goes anywhere; further out it turns in 15° steps from the segment before it. |
+
+Landing on a pad or track always wins over the angle. Walking around or shoving an obstacle still follows ordinary 45° angles. Free angle uses KiCad's Highlight collisions mode, and stays on for the next track until you press `Alt+F` again. Differential pairs, dragging and length tuning are unchanged.
+
+### Joined edges follow
+
+Drag a point of a line or arc, or move shapes with the Move tool, and the lines and arcs joined to them on the same layer stay attached while you drag, in one undo step. This is the live version of the plugin's Live follow button.
+
+### Getting it
+
+There are no downloads of the patched build yet: you build it from KiCad's source with the scripts and steps in [`kicad-patches/README.md`](kicad-patches/README.md). The patches apply unchanged on all three systems.
+
+| System | What you get | Tried on |
+|---|---|---|
+| macOS (Apple Silicon) | `KiCad.app`, for macOS 15 and later | macOS 26 |
+| Windows x64 | Installer and portable zip, for Windows 10 and 11 | Windows Server 2022, software rendering |
+| Linux | `.deb` for Ubuntu 22.04 that installs beside stock KiCad (`pcbnew-qol`) | Ubuntu 22.04, X11, software rendering |
+
+Not tried: a real Windows 11 PC, Wayland, other Linux distributions, a real GPU on Windows or Linux.
 
 ## Development
 
