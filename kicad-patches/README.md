@@ -43,11 +43,11 @@ Differential pairs, dragging and length tuning are unchanged. A segment that fol
 ends off the grid by rounding, as any rotated item does.
 
 Patch `0004` tested on macOS, on Windows (Server 2022, software rendering) and on Linux.
-Patch `0005` tested on macOS and on Linux.
+Patch `0005` tested on macOS, on Windows (Server 2022, software rendering) and on Linux.
 
 Linux means Ubuntu 22.04, X11 with KWin (Plasma 5.24), OpenGL canvas on Mesa llvmpipe (software
 rendering). `Alt+A`, `Alt+Shift+A` and `Alt+F` reach KiCad there; KWin only takes Alt+drag, which the
-patches do not use.
+patches do not use. On Windows they reach the router while a track is being routed.
 
 ## Build (Linux)
 
